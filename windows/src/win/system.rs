@@ -140,9 +140,9 @@ pub fn launch_runelite(paths: &Paths, creds: &JagexCredentials, account_id: &str
         cmd.env(k, v);
     }
     cmd.env(crate::env::TAG, account_id);
-    if let Some(arg) = crate::profiles::client_argument(profile) {
-        cmd.env("RUNELITE_ARGS", arg);
-    }
+    // Profile on the command line (see profiles::launch_arguments for why not RUNELITE_ARGS).
+    let saved = crate::settings::RuneLiteSettings::new(paths).client_arguments().unwrap_or_default();
+    cmd.args(crate::profiles::launch_arguments(profile, &saved));
     cmd.current_dir(&paths.runelite_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

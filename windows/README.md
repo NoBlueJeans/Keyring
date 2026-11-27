@@ -73,7 +73,7 @@ The check is an HTTPS request to `api.github.com`, using Windows' own TLS. It se
 ## Launching, running clients and profiles
 
 - Accounts with a RuneLite client open are marked **●** in the tray menu. Clicking one asks whether to bring it to the front or open another (which logs the open one out), and **Launch all** skips them. Only clients started from Keyring are recognised.
-- **Edit accounts…** renames and reorders accounts, and sets a **RuneLite profile** per account, so each opens with its own plugins and settings. Only existing profiles without spaces in their names can be chosen. **RuneLite decides** leaves it to RuneLite, including any profile you've set as default for that account in RuneLite's Profiles panel.
+- **Edit accounts…** renames and reorders accounts, and sets a **RuneLite profile** per account, so each opens with its own plugins and settings. Only existing profiles can be chosen. **RuneLite decides** leaves it to RuneLite, including any profile you've set as default for that account in RuneLite's Profiles panel.
 
 ## When a session expires
 

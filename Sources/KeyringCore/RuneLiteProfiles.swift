@@ -4,18 +4,20 @@ import Foundation
 /// open with its own profile via RuneLite's `--profile=<name>` option.
 ///
 /// RuneLite matches the name exactly and silently creates an empty profile if none matches, so Keyring
-/// only offers names that already exist. Names with whitespace can't be passed (RuneLite splits the
-/// RUNELITE_ARGS variable on spaces), so they're listed but not selectable.
+/// only offers names that already exist. The name is passed as a single command-line argument, so
+/// spaces are fine.
 public enum RuneLiteProfiles {
     public struct Profile: Equatable, Sendable, Identifiable {
         public let name: String
         public var id: String { name }
-        /// False when the name can't be passed to RuneLite (contains whitespace).
+        /// False for names that can't be passed to RuneLite.
         public var isUsable: Bool { RuneLiteProfiles.isUsable(name) }
     }
 
     public static func isUsable(_ name: String) -> Bool {
-        !name.isEmpty && !name.contains(where: \.isWhitespace) && !name.hasPrefix("$")
+        // Internal profiles ($rsprofile) aren't selectable; control characters (e.g. newlines) are refused.
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && !name.hasPrefix("$")
+            && !name.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
     }
 
     /// Profile names in RuneLite's order, without internal ones (e.g. `$rsprofile`).

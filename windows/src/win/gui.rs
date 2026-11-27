@@ -643,7 +643,7 @@ impl App {
             nwg::ComboBox::builder().parent(&ui.window).font(f).position((294, 168)).size((242, 30)).build(&mut ui.profile)?;
             nwg::Label::builder()
                 .parent(&ui.window)
-                .text("“RuneLite decides” uses RuneLite’s own choice. Profiles with spaces in their names can’t be used; rename them in RuneLite to pick them here.")
+                .text("Opens the account with that RuneLite profile (its own plugins and settings). “RuneLite decides” uses RuneLite’s own choice.")
                 .position((294, 202))
                 .size((242, 62))
                 .build(&mut ui.note)?;
@@ -676,7 +676,7 @@ impl App {
         let sel = select.filter(|&i| i < accounts.len());
         e.ui.list.set_selection(sel);
         let mut items = vec!["RuneLite decides".to_string()];
-        items.extend(e.profiles.iter().map(|p| if p.is_usable() { p.name.clone() } else { format!("{} (has spaces)", p.name) }));
+        items.extend(e.profiles.iter().map(|p| if p.is_usable() { p.name.clone() } else { format!("{} (can’t be used)", p.name) }));
         e.ui.profile.set_collection(items);
         let enabled = sel.is_some();
         for b in [&e.ui.rename, &e.ui.up, &e.ui.down] {
@@ -736,7 +736,7 @@ impl App {
             Some(k) => match profiles.get(k - 1) {
                 Some(p) if p.is_usable() => Some(p.name.clone()),
                 Some(p) => {
-                    self.info("This profile can't be used", &format!("“{}” has a space in its name, which RuneLite can't be given at launch. Rename it in RuneLite (Profiles panel), then reopen this window.", p.name));
+                    self.info("This profile can't be used", &format!("“{}” can't be passed to RuneLite. Rename it in RuneLite (Profiles panel), then reopen this window.", p.name));
                     self.refresh_editor(Some(i));
                     return;
                 }

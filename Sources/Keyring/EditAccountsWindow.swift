@@ -63,7 +63,7 @@ struct EditAccountsView: View {
             }
             Divider()
             HStack(alignment: .top) {
-                Text("**Profile** opens the account with that RuneLite profile (its own plugins and settings). “RuneLite decides” uses RuneLite’s own choice, including any profile you set as default for that account in RuneLite. Profiles with spaces in their names can’t be used; rename them in RuneLite to pick them here.")
+                Text("**Profile** opens the account with that RuneLite profile (its own plugins and settings). “RuneLite decides” uses RuneLite’s own choice, including any profile you set as default for that account in RuneLite.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -110,7 +110,7 @@ private struct AccountRow: View {
                     Text("\(current) (not found)").tag(current)
                 }
                 ForEach(profiles) { p in
-                    Text(p.isUsable ? p.name : "\(p.name) (has spaces)").tag(p.name).disabled(!p.isUsable)
+                    Text(p.isUsable ? p.name : "\(p.name) (can’t be used)").tag(p.name).disabled(!p.isUsable)
                 }
             }
             .labelsHidden()

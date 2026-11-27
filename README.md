@@ -155,7 +155,7 @@ Click an account in the menu, or choose **Launch all**. Accounts with a RuneLite
 
 ### Edit accounts and RuneLite profiles
 
-**Edit accounts…** lets you rename accounts, change their menu order, and choose a **RuneLite profile** for each, so each account opens with its own plugins and settings. Only existing RuneLite profiles are offered, because RuneLite would silently create an empty profile for an unknown name. Profiles with spaces in their names can't be passed to RuneLite at launch, so rename those in RuneLite first.
+**Edit accounts…** lets you rename accounts, change their menu order, and choose a **RuneLite profile** for each, so each account opens with its own plugins and settings. Only existing RuneLite profiles are offered, because RuneLite would silently create an empty profile for an unknown name.
 
 **RuneLite decides** (the default) leaves the choice to RuneLite, which also lets you mark a profile as the default for an account in its Profiles panel ("Set profile as default for the current RuneScape account"). That works with Keyring too.
 

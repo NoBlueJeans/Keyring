@@ -30,17 +30,28 @@ public struct GameLauncher: Sendable {
     /// Our environment with any inherited Jagex/RuneLite variables removed and the account's added.
     public static func environment(for credentials: JagexCredentials,
                                    base: [String: String],
-                                   accountID: String? = nil,
-                                   profile: String? = nil) -> [String: String] {
+                                   accountID: String? = nil) -> [String: String] {
         var env = base.filter { key, _ in
             !scrubbedKeys.contains(key) && !scrubbedPrefixes.contains { key.hasPrefix($0) }
         }
         env.merge(credentials.environment) { _, new in new }
         // Lets Keyring recognise this account's game process later (see RunningClients).
         if let accountID { env[RunningClients.tagName] = accountID }
-        // RuneLite's launcher appends RUNELITE_ARGS to the client arguments.
-        if let arg = RuneLiteProfiles.clientArgument(for: profile) { env["RUNELITE_ARGS"] = arg }
         return env
+    }
+
+    /// Command-line arguments for RuneLite's launcher. Empty unless a profile is chosen.
+    ///
+    /// The profile is passed on the command line, not via RUNELITE_ARGS: the launcher re-launches
+    /// itself and appends RUNELITE_ARGS on both passes, and a value option given twice makes RuneLite
+    /// fail to start. Command-line client arguments are passed on exactly once, but they *replace*
+    /// the client arguments saved in RuneLite's launcher settings, so those are included first.
+    public static func arguments(profile: String?, savedClientArguments: [String]) -> [String] {
+        guard let profileArg = RuneLiteProfiles.clientArgument(for: profile) else { return [] }
+        let kept = savedClientArguments.filter {
+            $0 != RuneLiteSettings.writeCredentialsFlag && !$0.hasPrefix("--profile")
+        }
+        return kept + [profileArg]
     }
 
     /// Launches one RuneLite instance. Returns once the process has started.
@@ -59,9 +70,10 @@ public struct GameLauncher: Sendable {
 
         let process = Process()
         process.executableURL = exe
-        process.arguments = []
+        let saved = (try? RuneLiteSettings(paths: paths).clientArguments()) ?? []
+        process.arguments = Self.arguments(profile: profile, savedClientArguments: saved)
         process.currentDirectoryURL = paths.runeLiteApp.appendingPathComponent("Contents/Resources")
-        process.environment = Self.environment(for: credentials, base: baseEnvironment, accountID: accountID, profile: profile)
+        process.environment = Self.environment(for: credentials, base: baseEnvironment, accountID: accountID)
         // RuneLite's own logs go to ~/.runelite/logs; drop stdio so nothing is captured by us.
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

@@ -14,30 +14,40 @@ struct ProfilesAndRunningTests {
         """
         let profiles = RuneLiteProfiles.parse(Data(json.utf8))
         #expect(profiles.map(\.name) == ["default", "Main Raids", "Iron"])
-        #expect(profiles.map(\.isUsable) == [true, false, true])
+        #expect(profiles.map(\.isUsable) == [true, true, true])
         #expect(RuneLiteProfiles.parse(Data("junk".utf8)).isEmpty)
     }
 
     @Test func profileArgumentOnlyForUsableNames() {
         #expect(RuneLiteProfiles.clientArgument(for: "Iron") == "--profile=Iron")
         #expect(RuneLiteProfiles.clientArgument(for: "Iron#2") == "--profile=Iron#2")
-        #expect(RuneLiteProfiles.clientArgument(for: "Main Raids") == nil)
+        #expect(RuneLiteProfiles.clientArgument(for: "Main Raids") == "--profile=Main Raids")
+        #expect(RuneLiteProfiles.clientArgument(for: "Bad\nName") == nil)
+        #expect(RuneLiteProfiles.clientArgument(for: "   ") == nil)
         #expect(RuneLiteProfiles.clientArgument(for: "$rsprofile") == nil)
         #expect(RuneLiteProfiles.clientArgument(for: "") == nil)
         #expect(RuneLiteProfiles.clientArgument(for: nil) == nil)
     }
 
-    @Test func launchEnvironmentCarriesTagAndProfile() throws {
+    @Test func launchEnvironmentCarriesTagButNeverRuneLiteArgs() throws {
         let creds = try JagexCredentials(values: ["JX_SESSION_ID": "s", "JX_CHARACTER_ID": "1"])
         let id = UUID().uuidString
         let base = ["PATH": "/usr/bin", "KEYRING_ACCOUNT": "inherited", "RUNELITE_ARGS": "--evil"]
-        let env = GameLauncher.environment(for: creds, base: base, accountID: id, profile: "Iron")
+        let env = GameLauncher.environment(for: creds, base: base, accountID: id)
         #expect(env["KEYRING_ACCOUNT"] == id)
-        #expect(env["RUNELITE_ARGS"] == "--profile=Iron")
-        // Without a usable profile, no RUNELITE_ARGS at all (inherited one is scrubbed).
-        let plain = GameLauncher.environment(for: creds, base: base, accountID: nil, profile: "Has Space")
-        #expect(plain["RUNELITE_ARGS"] == nil)
+        // RUNELITE_ARGS is never set: RuneLite's launcher would apply it twice.
+        #expect(env["RUNELITE_ARGS"] == nil)
+        let plain = GameLauncher.environment(for: creds, base: base, accountID: nil)
         #expect(plain["KEYRING_ACCOUNT"] == nil)
+    }
+
+    @Test func profileGoesOnTheCommandLineOnceWithSavedArguments() {
+        #expect(GameLauncher.arguments(profile: nil, savedClientArguments: ["--debug"]) == [])
+        #expect(GameLauncher.arguments(profile: "Main Raids", savedClientArguments: []) == ["--profile=Main Raids"])
+        // Saved client arguments are kept (they'd otherwise be replaced), minus the capture flag and any old profile.
+        #expect(GameLauncher.arguments(profile: "Iron", savedClientArguments: ["--debug", "--insecure-write-credentials", "--profile=Old"])
+                == ["--debug", "--profile=Iron"])
+        #expect(GameLauncher.arguments(profile: "$rsprofile", savedClientArguments: ["--debug"]) == [])
     }
 
     @Test func metadataWithoutProfileStillDecodes() throws {
