@@ -79,9 +79,30 @@ The Jagex Launcher starts RuneLite with the account's session in environment var
 - macOS 14 (Sonoma) or later
 - [RuneLite](https://runelite.net) installed at `/Applications/RuneLite.app`
 - The Jagex Launcher, only needed when adding or refreshing an account
-- Apple's Command Line Tools to build: `xcode-select --install`
+- To build from source: Apple's Command Line Tools (`xcode-select --install`)
 
-## Install
+## Download
+
+1. Download **`RuneLite-Accounts-<version>-macOS.zip`** from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest). It's a universal app for both Apple Silicon and Intel Macs.
+2. Unzip it and drag **RuneLite Accounts.app** into **Applications**.
+3. Open it. The first time, macOS blocks it, because the app isn't signed with a paid Apple Developer ID or notarised by Apple.
+   1. Click **Done** (or **OK**) on the warning.
+   2. Open **System Settings › Privacy & Security** and scroll down to the message about "RuneLite Accounts".
+   3. Click **Open Anyway**, then confirm with your password.
+
+   You only need to do this once. If you'd rather use Terminal, this removes the download flag instead:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/"RuneLite Accounts.app"
+   ```
+
+To check that your download matches the release, compare its checksum with the `.sha256` file attached to the release:
+
+```bash
+shasum -a 256 ~/Downloads/RuneLite-Accounts-*-macOS.zip
+```
+
+## Build from source
 
 ```bash
 git clone https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher.git
@@ -97,6 +118,7 @@ open ~/Applications/"RuneLite Accounts.app"
 | `./build.sh` | Test, build, sign and install |
 | `./build.sh test` | Run the unit tests only |
 | `./build.sh bundle` | Build `build/RuneLite Accounts.app` without installing |
+| `./build.sh release` | Build a universal app with local paths stripped, then zip it for a GitHub release |
 
 ## Usage
 

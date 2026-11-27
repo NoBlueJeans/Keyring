@@ -3,6 +3,7 @@
 #   ./build.sh          build + install
 #   ./build.sh test     run the unit tests only
 #   ./build.sh bundle   build the .app into ./build without installing
+#   ./build.sh release  universal (Apple Silicon + Intel) build, zipped for a GitHub release
 set -euo pipefail
 cd "${0:a:h}"
 
@@ -33,9 +34,26 @@ fi
 
 run_tests
 
-echo "==> Building release binary"
-swift build -c release --product "$EXE_NAME"
-BIN="$(swift build -c release --show-bin-path)/$EXE_NAME"
+if [[ "${1:-}" == "release" ]]; then
+  # Universal (Apple Silicon + Intel) build for publishing. Source paths are remapped and debug
+  # symbols stripped so the binary doesn't contain this Mac's username or folder layout.
+  echo "==> Building universal release binary"
+  BIN="$BUILD_DIR/$EXE_NAME-universal"
+  mkdir -p "$BUILD_DIR"
+  SLICES=()
+  for arch in arm64 x86_64; do
+    swift build -c release --product "$EXE_NAME" --triple "$arch-apple-macosx14.0" --scratch-path ".build/rel-$arch" \
+      -Xswiftc -file-prefix-map -Xswiftc "$PWD=." -Xswiftc -debug-prefix-map -Xswiftc "$PWD=." \
+      -Xswiftc -file-prefix-map -Xswiftc "$HOME=~"
+    SLICES+=("$(swift build -c release --triple "$arch-apple-macosx14.0" --scratch-path ".build/rel-$arch" --show-bin-path)/$EXE_NAME")
+  done
+  lipo -create -output "$BIN" "${SLICES[@]}"
+  strip -S -x "$BIN"
+else
+  echo "==> Building release binary"
+  swift build -c release --product "$EXE_NAME"
+  BIN="$(swift build -c release --show-bin-path)/$EXE_NAME"
+fi
 
 echo "==> Assembling $APP"
 rm -rf "$APP"
@@ -81,6 +99,22 @@ codesign --verify --strict "$APP"
 
 if [[ "${1:-}" == "bundle" ]]; then
   echo "Built $APP"
+  exit 0
+fi
+
+if [[ "${1:-}" == "release" ]]; then
+  echo "==> Checking the bundle for local paths"
+  if LC_ALL=C grep -r -a -l -i -e "$HOME" -e "$PWD" -e "/Users/$USER" "$APP" >/dev/null; then
+    echo "!! The app contains a local path from this Mac; refusing to package it." >&2
+    exit 1
+  fi
+  ZIP="$BUILD_DIR/RuneLite-Accounts-$VERSION-macOS.zip"
+  rm -f "$ZIP"
+  xattr -cr "$APP"
+  ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
+  ( cd "$BUILD_DIR" && shasum -a 256 "${ZIP:t}" > "${ZIP:t}.sha256" )
+  echo "Packaged $ZIP"
+  cat "$ZIP.sha256"
   exit 0
 fi
 
