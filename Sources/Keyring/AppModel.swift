@@ -103,9 +103,9 @@ final class AppModel: ObservableObject {
                 log.info("Update available: \(release.version.description, privacy: .public)")
                 if manual {
                     if Dialogs.confirm("Keyring \(release.version) is available",
-                                       "You have \(Self.currentVersion). Open the release page to download it?",
-                                       ok: "Open Release Page", cancel: "Later") {
-                        openUpdatePage()
+                                       "You have \(Self.currentVersion).",
+                                       ok: "Install…", cancel: "Later") {
+                        installUpdate()
                     }
                 }
             case .upToDate(let latest):
@@ -124,6 +124,47 @@ final class AppModel: ObservableObject {
     func openUpdatePage() {
         guard let release = availableUpdate else { return }
         NSWorkspace.shared.open(release.pageURL)
+    }
+
+    @Published private(set) var isInstallingUpdate = false
+
+    /// Asks, then downloads, verifies (signature, hash, bundle, code signature) and installs the
+    /// update, and relaunches. Nothing changes unless every check passes.
+    func installUpdate() {
+        guard let release = availableUpdate, !isInstallingUpdate else { return }
+        if capture != nil {
+            Dialogs.info("Finish adding the account first", "Keyring can't update while the add-account window is open.")
+            return
+        }
+        let choice = Dialogs.ask(
+            "Install Keyring \(release.version)?",
+            "Keyring will download version \(release.version) from GitHub, check that it's signed by Keyring's release key, replace itself and restart. Your saved accounts aren't affected.",
+            buttons: ["Install and Restart", "View Release Notes", "Cancel"])
+        switch choice {
+        case 0: break
+        case 1: openUpdatePage(); return
+        default: return
+        }
+        isInstallingUpdate = true
+        Task { @MainActor in
+            defer { isInstallingUpdate = false }
+            do {
+                let current = Bundle.main.bundleURL
+                let newApp = try await UpdateInstaller.download(
+                    release, current: Self.currentVersion,
+                    expectedBundleID: Bundle.main.bundleIdentifier ?? "io.github.nobluejeans.runelite-accounts")
+                try UpdateInstaller.replace(current: current, with: newApp,
+                                            backupDir: FileManager.default.temporaryDirectory.appendingPathComponent("keyring-previous"))
+                log.info("Installed update \(release.version.description, privacy: .public); relaunching")
+                try UpdateInstaller.relaunch(current)
+                NSApp.terminate(nil)
+            } catch {
+                let retry = Dialogs.ask("The update wasn't installed",
+                                        "\(error.localizedDescription)\n\nKeyring hasn't changed. You can download the update from the release page instead.",
+                                        buttons: ["Open Release Page", "OK"], style: .warning)
+                if retry == 0 { openUpdatePage() }
+            }
+        }
     }
 
     func reload() {

@@ -30,6 +30,7 @@ public struct AppVersion: Comparable, Equatable, Sendable, CustomStringConvertib
 public struct UpdateChecker: Sendable {
     public static let repository = "NoBlueJeans/Keyring"
     public static let latestReleaseAPI = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    public static let userAgent = "Keyring-update-check"
 
     public struct Release: Equatable, Sendable {
         public let version: AppVersion
@@ -81,7 +82,7 @@ public struct UpdateChecker: Sendable {
     public func check() async throws -> Result {
         var request = URLRequest(url: Self.latestReleaseAPI, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Keyring-update-check", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         // Ephemeral: no cookies, cache or credentials are stored or sent.
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }

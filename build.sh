@@ -10,13 +10,30 @@ cd "${0:a:h}"
 APP_NAME="Keyring"
 EXE_NAME="Keyring"
 BUNDLE_ID="io.github.nobluejeans.runelite-accounts"
-VERSION="1.3.0"
+VERSION="1.4.0"
 BUILD_DIR="$PWD/build"
 APP="$BUILD_DIR/$APP_NAME.app"
 INSTALL_DIR="$HOME/Applications"
 
 # Command Line Tools keep the Swift Testing macro plugin in a subfolder SwiftPM doesn't search.
 TESTING_PLUGINS="$(dirname "$(xcrun --find swift)")/../lib/swift/host/plugins/testing"
+
+# Writes <file>.sig with the update-signing key from the login Keychain (see scripts/release-signer.swift),
+# then checks it against the public key built into the app. The private key only ever travels
+# through a pipe; it is never printed or written to disk.
+UPDATE_KEY_SERVICE="io.github.nobluejeans.keyring.update-signing-key"
+sign_release_file() {
+  local platform="$1" version="$2" file="$3"
+  local signer="$BUILD_DIR/release-signer"
+  mkdir -p "$BUILD_DIR"
+  if [[ ! -x "$signer" || scripts/release-signer.swift -nt "$signer" ]]; then
+    swiftc -O -o "$signer" scripts/release-signer.swift
+  fi
+  security find-generic-password -s "$UPDATE_KEY_SERVICE" -a ed25519 -w | "$signer" sign "$platform" "$version" "$file" >/dev/null
+  local pub
+  pub=$(sed -n 's/.*publicKeyBase64 = "\(.*\)".*/\1/p' Sources/KeyringCore/UpdateInstaller.swift)
+  "$signer" verify "$pub" "$file"
+}
 
 run_tests() {
   echo "==> Running tests"
@@ -93,8 +110,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
-echo "==> Ad-hoc signing (hardened runtime)"
-codesign --force --sign - --options runtime --timestamp=none "$APP"
+# Sign with the maintainer's self-made "Keyring Code Signing" certificate when it's in the Keychain:
+# every build then has the same identity, so Keychain access and in-app updates keep working.
+# Without it (e.g. someone else building from source) the app is ad-hoc signed.
+SIGN_IDENTITY="Keyring Code Signing"
+if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
+  echo "==> Signing with \"$SIGN_IDENTITY\" (hardened runtime)"
+  codesign --force --sign "$SIGN_IDENTITY" --options runtime --timestamp=none "$APP"
+else
+  if [[ "${1:-}" == "release" ]]; then
+    echo "!! Releases must be signed with \"$SIGN_IDENTITY\", which isn't in this Keychain." >&2
+    exit 1
+  fi
+  echo "==> Ad-hoc signing (hardened runtime)"
+  codesign --force --sign - --options runtime --timestamp=none "$APP"
+fi
 codesign --verify --strict "$APP"
 
 if [[ "${1:-}" == "bundle" ]]; then
@@ -113,7 +143,9 @@ if [[ "${1:-}" == "release" ]]; then
   xattr -cr "$APP"
   ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
   ( cd "$BUILD_DIR" && shasum -a 256 "${ZIP:t}" > "${ZIP:t}.sha256" )
-  echo "Packaged $ZIP"
+  echo "==> Signing the release for in-app updates"
+  sign_release_file macos "$VERSION" "$ZIP"
+  echo "Packaged $ZIP (+ .sha256, .sig)"
   cat "$ZIP.sha256"
   exit 0
 fi

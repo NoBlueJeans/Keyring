@@ -56,7 +56,7 @@ With several separate Jagex accounts (different emails), the official route is t
 - **Sessions stored only in the macOS Keychain**, never in plain-text files.
 - **Menu-bar only**: no Dock icon, and an optional **Open at login**.
 - **Never talks to Jagex.** The only network request is an optional daily update check that asks GitHub for the latest version number.
-- **Update notice**: the menu shows **Update available** when a new release is out.
+- **One-click updates**: when a new release is out, **Install Keyring x.y.z…** downloads it, checks its signature, installs it and restarts.
 - **Builds with Apple's Command Line Tools.** Full Xcode isn't needed.
 
 ## How it works
@@ -125,7 +125,7 @@ open ~/Applications/"Keyring.app"
 | `./build.sh` | Test, build, sign and install |
 | `./build.sh test` | Run the unit tests only |
 | `./build.sh bundle` | Build `build/Keyring.app` without installing |
-| `./build.sh release` | Build a universal app with local paths stripped, then zip it for a GitHub release |
+| `./build.sh release` | Build a universal app with local paths stripped, zip it, and sign it for in-app updates (maintainer only: needs the signing certificate and update key in the Keychain) |
 
 ## Usage
 
@@ -148,7 +148,16 @@ If RuneLite opens but can't log in, choose **Re-add / refresh account…**, pick
 
 ### Updates
 
-Once a day Keyring asks GitHub whether a newer release exists. If one does, **Update available: Keyring x.y.z…** appears at the top of the menu and opens the release page. **Check for updates now…** checks straight away, and you can turn the daily check off with **Check for updates automatically**. Nothing is downloaded or installed automatically.
+Once a day Keyring asks GitHub whether a newer release exists. If one does, **Install Keyring x.y.z…** appears at the top of the menu (with **What's new in x.y.z** next to it). Click it, confirm, and Keyring:
+
+1. downloads the release's signature file and checks it was signed with Keyring's release key,
+2. downloads the new app and checks it matches that signature exactly,
+3. checks the new app is Keyring, at that version, code-signed by the same certificate,
+4. swaps itself for the new version and restarts.
+
+If any check fails, nothing changes and you're offered the release page instead. Updates only ever happen when you click. **Check for updates now…** checks straight away, and **Check for updates automatically** turns the daily check off.
+
+Versions before 1.4.0 can't install updates themselves; download 1.4.0 or later once by hand, and from then on updates are one click.
 
 ### Remove an account
 
@@ -166,7 +175,8 @@ Once a day Keyring asks GitHub whether a newer release exists. If one does, **Up
 - Only the five `JX_*` keys are read from the file or passed to RuneLite. Any inherited `JX_*`, `RUNELITE_ARGS` or `RUNELITE_VMARGS` variables are removed before launch.
 - A background check catches any stray `credentials.properties` and offers to move it into the Keychain. Launches are refused while one exists.
 - **The one unavoidable plain-text moment:** RuneLite's capture option writes the session to disk in plain text. The app shrinks that to well under a second during "Add account" and never writes the session anywhere itself.
-- **Network:** the only connection the app ever makes is the update check: an HTTPS request to `api.github.com` for this repository's latest release number. It sends no account information, uses no cookies or stored credentials, and identifies itself only as `Keyring-update-check`. The link it opens is built from the version number, never taken from GitHub's response. Turn it off with **Check for updates automatically**.
+- **Signed updates:** every release file is signed with an Ed25519 key that lives only in the maintainer's Keychain, never on GitHub. The app has the public key built in and refuses any update whose signature, platform, version or contents don't match, so a compromised GitHub account alone can't push a malicious update.
+- **Network:** the only connections the app ever makes are for updates: an HTTPS request to `api.github.com` for this repository's latest release number, and (only when you click Install) downloading that release's files from GitHub. It sends no account information, uses no cookies or stored credentials, and identifies itself only as `Keyring-update-check`. The link it opens is built from the version number, never taken from GitHub's response. Turn it off with **Check for updates automatically**.
 - **Environment exposure:** while RuneLite runs, other processes running as your user can read its environment. That's the same exposure as launching from the Jagex Launcher.
 
 ## Troubleshooting
@@ -227,6 +237,7 @@ Make sure you pressed **Play** in the Jagex Launcher with **RuneLite** selected 
 ```text
 Package.swift
 build.sh                      build, sign and install script
+scripts/release-signer.swift  signs release files with the update key (maintainer only)
 scripts/make-icon.swift       draws the app icon
 Sources/
   KeyringCore/                no UI, fully unit-tested
@@ -235,6 +246,7 @@ Sources/
     GameLauncher.swift          starts RuneLite with the session in its environment
     RuneLiteSettings.swift      temporary settings.json edit (fallback only)
     UpdateChecker.swift         daily "update available" check against GitHub releases
+    UpdateInstaller.swift       signed-update verification, install and relaunch
     CredentialsFile.swift, ClientLog.swift, AccountStore.swift, Paths.swift
   Keyring/                    SwiftUI MenuBarExtra app
     KeyringApp.swift            the menu

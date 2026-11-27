@@ -23,12 +23,42 @@ fn wide(s: &str) -> Vec<u16> {
 }
 
 /// Returns false if another copy is already running. The mutex lives for the life of the process.
-pub fn claim_single_instance() -> bool {
-    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+/// `wait`: after an update, the previous copy may still be closing, so keep trying for a while.
+pub fn claim_single_instance(wait: bool) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
     let name = wide("Local\\io.github.nobluejeans.runelite-accounts");
-    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
-    !handle.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+    let attempts = if wait { 75 } else { 1 }; // up to ~15 s
+    for i in 0..attempts {
+        let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+        if !handle.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+            return true; // keep the handle open for the life of the process
+        }
+        if !handle.is_null() {
+            unsafe { CloseHandle(handle) };
+        }
+        if i + 1 < attempts {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    false
+}
+
+/// Argument passed to the new copy after an update so it waits for the old one to exit.
+pub const AFTER_UPDATE_ARG: &str = "--after-update";
+
+/// Starts `exe` (the freshly installed copy) detached from this process.
+pub fn start_updated(exe: &std::path::Path) -> Result<()> {
+    Command::new(exe)
+        .arg(AFTER_UPDATE_ARG)
+        .current_dir(exe.parent().unwrap_or(exe))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))?;
+    Ok(())
 }
 
 pub fn is_process_running(image: &str) -> bool {

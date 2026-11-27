@@ -30,6 +30,7 @@ const POLL: Duration = Duration::from_millis(250);
 const LAUNCH_GAP: Duration = Duration::from_secs(5);
 
 /// (was it a manual check?, result) handed from the background check to the UI thread.
+type InstallSlot = std::sync::Arc<std::sync::Mutex<Option<Result<Vec<u8>>>>>;
 type UpdateSlot = std::sync::Arc<std::sync::Mutex<Option<(bool, Result<update::Outcome>)>>>;
 
 #[derive(Clone)]
@@ -42,6 +43,7 @@ enum Action {
     Remove(String),
     ToggleLogin,
     OpenUpdate,
+    InstallUpdate,
     ToggleUpdateChecks,
     CheckUpdatesNow,
     Quit,
@@ -106,6 +108,10 @@ pub struct App {
     launch_timer: nwg::AnimationTimer,
     update_timer: nwg::AnimationTimer,
     update_notice: nwg::Notice,
+    install_notice: nwg::Notice,
+    /// The verified new Keyring.exe, handed from the download thread to the UI thread.
+    install_result: InstallSlot,
+    installing: Cell<bool>,
     /// Filled by the background update check, read on the UI thread when `update_notice` fires.
     update_result: UpdateSlot,
     update_checking: Cell<bool>,
@@ -156,7 +162,11 @@ pub fn run() {
     nwg::init().expect("failed to initialise the Windows GUI");
     let _ = nwg::Font::set_global_family("Segoe UI");
 
-    if !system::claim_single_instance() {
+    let after_update = std::env::args().any(|a| a == system::AFTER_UPDATE_ARG);
+    if let Ok(exe) = std::env::current_exe() {
+        update::cleanup_previous(&exe);
+    }
+    if !system::claim_single_instance(after_update) {
         dialogs::info(None, TITLE, "Keyring is already running. Look for its icon in the system tray (you may need to click the ^ arrow).");
         return;
     }
@@ -199,6 +209,7 @@ impl App {
         // Ticks every minute; a check only runs once a day has passed since the last one.
         nwg::AnimationTimer::builder().parent(&app.window).interval(Duration::from_secs(60)).active(true).build(&mut app.update_timer)?;
         nwg::Notice::builder().parent(&app.window).build(&mut app.update_notice)?;
+        nwg::Notice::builder().parent(&app.window).build(&mut app.install_notice)?;
 
         let app = Rc::new(app);
         let weak = Rc::downgrade(&app);
@@ -335,6 +346,7 @@ impl App {
             E::OnTimerTick if handle == self.launch_timer.handle => self.launch_next(),
             E::OnTimerTick if handle == self.update_timer.handle => self.check_updates_if_due(),
             E::OnNotice if handle == self.update_notice.handle => self.finish_update_check(),
+            E::OnNotice if handle == self.install_notice.handle => self.finish_install(),
             E::OnButtonClick => self.capture_button(handle),
             E::OnKeyEnter => {
                 // Enter in the nickname box = Continue.
@@ -420,7 +432,10 @@ impl App {
         }
 
         if let Some(update) = self.available_update.borrow().clone() {
-            item(&mut m, root, &format!("Update available: Keyring {}…", update.version), Action::OpenUpdate, false, false)?;
+            let installing = self.installing.get();
+            let label = if installing { format!("Installing Keyring {}…", update.version) } else { format!("Install Keyring {}…", update.version) };
+            item(&mut m, root, &label, Action::InstallUpdate, installing, false)?;
+            item(&mut m, root, &format!("What's new in {}", update.version), Action::OpenUpdate, false, false)?;
             sep(&mut m, root)?;
         }
         if accounts.is_empty() {
@@ -490,6 +505,7 @@ impl App {
                 }
             }
             Action::OpenUpdate => self.open_update_page(),
+            Action::InstallUpdate => self.install_update(),
             Action::ToggleUpdateChecks => {
                 let on = !self.config.borrow().checks_for_updates();
                 self.config.borrow_mut().check_for_updates = Some(on);
@@ -549,15 +565,15 @@ impl App {
                 let version = release.version.to_string();
                 *self.available_update.borrow_mut() = Some(release);
                 if manual {
-                    let msg = format!("Keyring {version} is available. You have {current}.\n\nOpen the release page to download it?");
+                    let msg = format!("Keyring {version} is available. You have {current}.\n\nInstall it now?");
                     if self.yes_no("Update available", &msg, false) {
-                        self.open_update_page();
+                        self.install_update();
                     }
                 } else if self.config.borrow().notified_update.as_deref() != Some(version.as_str()) {
                     // One tray notification per new version.
                     self.config.borrow_mut().notified_update = Some(version.clone());
                     self.tray.show(
-                        &format!("Keyring {version} is available. Open the tray menu to get it."),
+                        &format!("Keyring {version} is available. Open the tray menu to install it."),
                         Some(TITLE),
                         Some(nwg::TrayNotificationFlags::USER_ICON | nwg::TrayNotificationFlags::QUIET),
                         Some(&self.icon),
@@ -577,6 +593,66 @@ impl App {
             Err(e) => {
                 if manual {
                     self.error("Couldn't check for updates", &e);
+                }
+            }
+        }
+    }
+
+    /// Asks, then downloads and verifies the update on a background thread; `finish_install`
+    /// swaps the .exe and restarts once every check has passed.
+    fn install_update(&self) {
+        let Some(release) = self.available_update.borrow().clone() else { return };
+        if self.installing.get() {
+            return;
+        }
+        if self.capture.borrow().is_some() {
+            self.info("Finish adding the account first", "Keyring can't update while the add-account window is open.");
+            return;
+        }
+        let msg = format!(
+            "Keyring will download version {} from GitHub, check that it's signed by Keyring's release key, replace itself and restart. Your saved accounts aren't affected.\n\nYes: install and restart\nNo: view what's new first\nCancel: not now",
+            release.version
+        );
+        match self.yes_no_cancel(&format!("Install Keyring {}?", release.version), &msg) {
+            Choice::Yes => {}
+            Choice::No => {
+                self.open_update_page();
+                return;
+            }
+            Choice::Cancel => return,
+        }
+        self.installing.set(true);
+        let slot = self.install_result.clone();
+        let sender = self.install_notice.sender();
+        std::thread::spawn(move || {
+            let result = update::download(&release, update::Version::current());
+            if let Ok(mut s) = slot.lock() {
+                *s = Some(result);
+            }
+            sender.notice();
+        });
+    }
+
+    fn finish_install(&self) {
+        let Some(result) = self.install_result.lock().ok().and_then(|mut s| s.take()) else { return };
+        let outcome = result.and_then(|bytes| {
+            let exe = std::env::current_exe()?;
+            update::swap_exe(&exe, &bytes)?;
+            if let Err(e) = system::start_updated(&exe) {
+                // Put the previous version back so Keyring keeps working.
+                let _ = std::fs::rename(&exe, exe.with_extension("exe.failed"));
+                let _ = std::fs::rename(update::previous_exe(&exe), &exe);
+                return Err(e);
+            }
+            Ok(())
+        });
+        self.installing.set(false);
+        match outcome {
+            Ok(()) => nwg::stop_thread_dispatch(),
+            Err(e) => {
+                let msg = format!("{e:#}\n\nKeyring hasn't changed. Open the release page to download the update yourself?");
+                if self.yes_no("The update wasn't installed", &msg, true) {
+                    self.open_update_page();
                 }
             }
         }

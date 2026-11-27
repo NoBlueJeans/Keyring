@@ -20,7 +20,10 @@ struct MenuContent: View {
         let capturing = model.capture != nil
 
         if let update = model.availableUpdate {
-            Button("Update available: Keyring \(update.version.description)…") { model.openUpdatePage() }
+            Button(model.isInstallingUpdate ? "Installing Keyring \(update.version.description)…"
+                                            : "Install Keyring \(update.version.description)…") { model.installUpdate() }
+                .disabled(model.isInstallingUpdate)
+            Button("What's new in \(update.version.description)") { model.openUpdatePage() }
             Divider()
         }
 

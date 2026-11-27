@@ -2,7 +2,7 @@
 
 A system-tray app that launches RuneLite logged in to any of several Jagex accounts with one click. Several clients can run at the same time. It's the Windows version of [Keyring for macOS](../README.md) and works the same way.
 
-It never talks to Jagex. Its only job is to start `RuneLite.exe` with the right Jagex session. The one network request it makes is an optional daily check that asks GitHub for the latest Keyring version number, and it sends nothing about you or your accounts.
+It never talks to Jagex. Its only job is to start `RuneLite.exe` with the right Jagex session. Its only network use is for updates: an optional daily check that asks GitHub for the latest Keyring version number, and, when you click Install, downloading that release. It sends nothing about you or your accounts.
 
 ## How it works
 
@@ -62,7 +62,11 @@ To test: close any RuneLite window logged in to that account, then click the acc
 
 ## Updates
 
-Once a day Keyring asks GitHub whether a newer release exists. If one does, you get a tray notification (once per version), and **Update available: Keyring x.y.z…** appears at the top of the tray menu and opens the release page. **Check for updates now…** checks straight away, and **Check for updates automatically** turns the daily check off. Nothing is downloaded or installed automatically.
+Once a day Keyring asks GitHub whether a newer release exists. If one does, you get a tray notification (once per version), and **Install Keyring x.y.z…** appears at the top of the tray menu (with **What's new in x.y.z**). Click it, confirm, and Keyring downloads the new `Keyring.exe`, checks it's signed with Keyring's release key and matches that signature exactly, swaps itself for it and restarts. If anything fails, nothing changes and you're offered the release page instead.
+
+Updates only happen when you click. **Check for updates now…** checks straight away, and **Check for updates automatically** turns the daily check off. If `Keyring.exe` is in a folder you can't write to (like Program Files), use the release page instead; keeping it in `%LOCALAPPDATA%\Programs\Keyring\` avoids that.
+
+Versions before 1.4.0 can't install updates themselves; download 1.4.0 or later once by hand.
 
 The check is an HTTPS request to `api.github.com`, using Windows' own TLS. It sends no account information and identifies itself only as `Keyring-update-check`.
 
@@ -89,7 +93,7 @@ rustup target add x86_64-pc-windows-gnu
 ./build-windows.sh
 ```
 
-`build-windows.sh` runs the tests, builds `dist/Keyring.exe`, rewrites build-machine paths out of the binary, and refuses to finish if any remain.
+`build-windows.sh` runs the tests, builds `dist/Keyring.exe` with a `.sha256`, rewrites build-machine paths out of the binary, and refuses to finish if any remain. `./build-windows.sh release` also signs it (`.sig`) for in-app updates; that needs the maintainer's update key in the Keychain.
 
 On Windows: install Rust from rustup.rs (with the Visual Studio C++ build tools it asks for), then run `cargo build --release` in this folder. The `.exe` is written to `target\release\Keyring.exe`.
 
@@ -97,7 +101,7 @@ On Windows: install Rust from rustup.rs (with the Visual Studio C++ build tools 
 
 - **Portable core**, unit-tested on any OS with `cargo test`:
   - `src/credentials.rs`: parser and redacted session type
-  - `src/update.rs`: version comparison and the GitHub "latest release" check
+  - `src/update.rs`: version comparison, the GitHub "latest release" check, and signed-update verification and install
   - `src/secret_store.rs`: per-account storage and chunking
   - `src/settings.rs`, `src/client_log.rs`, `src/credfile.rs`, `src/env.rs`, `src/paths.rs`, `src/accounts.rs`
 - **Windows-only** (`src/win/`):
