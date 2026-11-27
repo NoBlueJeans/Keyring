@@ -1,0 +1,215 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="RuneLite Accounts icon">
+</p>
+
+<h1 align="center">RuneLite Accounts</h1>
+
+<p align="center">
+  <b>Launch RuneLite as any of your Jagex accounts with one click, from the macOS menu bar.</b><br>
+  An Old School RuneScape multi-account launcher for Mac. No Jagex Launcher round-trips, and several clients can run at once.
+</p>
+
+<p align="center">
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple">
+  <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-555">
+  <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
+  <img alt="No network access" src="https://img.shields.io/badge/network-none-2ea44f">
+</p>
+
+> [!NOTE]
+> This is an unofficial personal project. It isn't affiliated with or endorsed by Jagex or RuneLite. It only starts the RuneLite client you already have installed, the same way the Jagex Launcher does. Use it at your own risk.
+
+---
+
+## Why
+
+With several separate Jagex accounts (different emails), the official route is to log out of the Jagex Launcher, log in as the next account, and press Play, every time. RuneLite Accounts captures each account's session once, keeps it in your macOS Keychain, and puts every account in a menu-bar menu:
+
+```text
+ ┌──────────────────────────────┐
+ │ Main (Zezima)                │  ← click to launch RuneLite as this account
+ │ Ironman (Iron Zezima)        │
+ │ Alt                          │
+ ├──────────────────────────────┤
+ │ Launch all                   │
+ ├──────────────────────────────┤
+ │ Add account…                 │
+ │ Re-add / refresh account…    │
+ │ Remove account…              │
+ ├──────────────────────────────┤
+ │ ✓ Open at login              │
+ │ Quit RuneLite Accounts       │
+ └──────────────────────────────┘
+```
+
+## Features
+
+- **One-click launch** of any saved account, and **Launch all** with a short gap between clients.
+- **Multiple clients at once**, because each launch is independent and nothing is shared on disk.
+- **A guided "Add account" flow** that opens the Jagex Launcher, waits for you to press Play, and saves the session automatically.
+- **Sessions stored only in the macOS Keychain**, never in plain-text files.
+- **Menu-bar only**: no Dock icon, and an optional **Open at login**.
+- **No network access at all.** The app never talks to Jagex or anyone else.
+- **Builds with Apple's Command Line Tools.** Full Xcode isn't needed.
+
+## How it works
+
+The Jagex Launcher starts RuneLite with the account's session in environment variables (`JX_SESSION_ID`, `JX_CHARACTER_ID`, `JX_DISPLAY_NAME`, and sometimes `JX_ACCESS_TOKEN` / `JX_REFRESH_TOKEN`). RuneLite Accounts does exactly the same, using a session it saved earlier:
+
+```text
+ Add account (once per account)
+ ───────────────────────────────
+ RuneLite Accounts ──opens──▶ Jagex Launcher (with RUNELITE_ARGS=--insecure-write-credentials)
+                                   │ you log in and press Play
+                                   ▼
+                              RuneLite writes ~/.runelite/credentials.properties
+                                   │ picked up within ¼ s
+                                   ▼
+ RuneLite Accounts: chmod 600 → read → delete the file → save to Keychain
+
+ Launch (every time)
+ ───────────────────
+ Keychain ──▶ RuneLite Accounts ──env vars──▶ /Applications/RuneLite.app
+```
+
+`--insecure-write-credentials` is RuneLite's own client option for saving a Jagex session. The app adds it through the `RUNELITE_ARGS` environment variable of the Jagex Launcher it opens, so RuneLite's settings aren't touched. If that ever doesn't reach RuneLite, the app asks before adding the option to RuneLite's launcher settings temporarily. It backs the file up first and removes the option again afterwards.
+
+## Requirements
+
+- macOS 14 (Sonoma) or later
+- [RuneLite](https://runelite.net) installed at `/Applications/RuneLite.app`
+- The Jagex Launcher, only needed when adding or refreshing an account
+- Apple's Command Line Tools to build: `xcode-select --install`
+
+## Install
+
+```bash
+git clone https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher.git
+cd Osrs-Multiple-Jagex-Account-Launcher
+./build.sh
+open ~/Applications/"RuneLite Accounts.app"
+```
+
+`build.sh` runs the unit tests, builds a release binary, assembles the `.app` bundle (Info.plist and icon), ad-hoc code-signs it and installs it to `~/Applications`.
+
+| Command | What it does |
+|---|---|
+| `./build.sh` | Test, build, sign and install |
+| `./build.sh test` | Run the unit tests only |
+| `./build.sh bundle` | Build `build/RuneLite Accounts.app` without installing |
+
+## Usage
+
+### Add your first account
+
+1. Click the menu-bar icon (two people with a key), then **Add account…**.
+2. Enter a nickname, or leave it blank to use the in-game display name.
+3. If the Jagex Launcher is open, the app asks you to quit it. It needs to start the launcher itself.
+4. In the Jagex Launcher that opens, log in, choose **RuneLite** as the Old School client, and press **Play**.
+5. The window changes to **Account saved** as soon as RuneLite starts.
+6. **Log out of the Jagex Launcher and quit it** before adding the next account.
+
+### Launch
+
+Click an account in the menu, or choose **Launch all**. If that account is already open in another RuneLite window, close that window first.
+
+### When a session expires
+
+If RuneLite opens but can't log in, choose **Re-add / refresh account…**, pick the account, and repeat the capture steps. The saved session is replaced in place, and you're warned if it belongs to a different character.
+
+### Remove an account
+
+**Remove account…** deletes the account's session from the Keychain.
+
+## Security
+
+| What | Where | Notes |
+|---|---|---|
+| Jagex sessions | Login Keychain, service `io.github.nobluejeans.runelite-accounts` | One item per account, *when unlocked, this device only*, never synced to iCloud |
+| Nicknames, display names, order | `~/Library/Application Support/RuneLite Accounts/accounts.json` | Contains no secrets |
+| A pre-existing `credentials.properties` | Keychain item `backup-<date>` | Backed up rather than overwritten |
+
+- Session values are never logged, printed or written to a file by the app. The credentials type redacts itself when printed, and a unit test checks that.
+- Only the five `JX_*` keys are read from the file or passed to RuneLite. Any inherited `JX_*`, `RUNELITE_ARGS` or `RUNELITE_VMARGS` variables are removed before launch.
+- A background check catches any stray `credentials.properties` and offers to move it into the Keychain. Launches are refused while one exists.
+- **The one unavoidable plain-text moment:** RuneLite's capture option writes the session to disk in plain text. The app shrinks that to well under a second during "Add account" and never writes the session anywhere itself.
+- **Environment exposure:** while RuneLite runs, other processes running as your user can read its environment. That's the same exposure as launching from the Jagex Launcher.
+
+## Troubleshooting
+
+<details>
+<summary><b>macOS asks for my password to use a Keychain item</b></summary>
+
+The app is ad-hoc signed, so after every rebuild macOS sees it as a new app. Enter your login password and choose **Always Allow**.
+</details>
+
+<details>
+<summary><b>I can't see the menu-bar icon</b></summary>
+
+On MacBooks with a notch, a full menu bar can hide icons behind the notch. Quit some other menu-bar apps, or use a menu-bar manager to reveal it.
+</details>
+
+<details>
+<summary><b>"credentials.properties exists" when launching</b></summary>
+
+A plain-text session file is sitting in `~/.runelite`, and RuneLite might use it instead of the account you picked. Keep the app running and it offers to move the file into the Keychain within a few seconds. You can also delete the file yourself: `rm ~/.runelite/credentials.properties`.
+</details>
+
+<details>
+<summary><b>The add-account window keeps waiting</b></summary>
+
+Make sure you pressed **Play** in the Jagex Launcher with **RuneLite** selected as the client. Opening RuneLite directly doesn't produce a session. If RuneLite started without the capture option, the app asks to add it temporarily: say yes, close that RuneLite window, and press Play again.
+</details>
+
+## Uninstall
+
+1. In the menu, **Remove account…** each account, untick **Open at login**, then quit the app.
+2. Delete the app and its data:
+
+   ```bash
+   rm -rf ~/Applications/"RuneLite Accounts.app" ~/Library/"Application Support/RuneLite Accounts"
+   ```
+
+3. Remove any Keychain items that are left, including `backup-…` ones. Repeat this until it reports that the item could not be found:
+
+   ```bash
+   security delete-generic-password -s io.github.nobluejeans.runelite-accounts
+   ```
+
+4. Make sure no plain-text session is left:
+
+   ```bash
+   rm -f ~/.runelite/credentials.properties
+   ```
+
+5. Optionally, check that RuneLite's client arguments don't include `--insecure-write-credentials`. The app removes it itself, even after a crash.
+
+   ```bash
+   /Applications/RuneLite.app/Contents/MacOS/RuneLite --configure
+   ```
+
+## Development
+
+```text
+Package.swift
+build.sh                      build, sign and install script
+scripts/make-icon.swift       draws the app icon
+Sources/
+  RuneLiteAccountsCore/       no UI, fully unit-tested
+    JagexCredentials.swift      credentials.properties parser and redacted session type
+    KeychainStore.swift         generic-password Keychain wrapper
+    GameLauncher.swift          starts RuneLite with the session in its environment
+    RuneLiteSettings.swift      temporary settings.json edit (fallback only)
+    CredentialsFile.swift, ClientLog.swift, AccountStore.swift, Paths.swift
+  RuneLiteAccounts/           SwiftUI MenuBarExtra app
+    RuneLiteAccountsApp.swift   the menu
+    AppModel.swift              accounts, launching, the stray-file guard
+    CaptureSession.swift        the guided add / refresh window
+Tests/RuneLiteAccountsCoreTests/
+```
+
+The tests use [Swift Testing](https://developer.apple.com/documentation/testing) and cover the parser (including display names with spaces and escapes), redaction, the Keychain wrapper (with throwaway items), settings backup and restore, and the launch environment. Run them with `./build.sh test`.
+
+## Licence
+
+No licence yet. All rights reserved while the repository is private.

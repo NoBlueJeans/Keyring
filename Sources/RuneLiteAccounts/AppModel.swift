@@ -1,0 +1,349 @@
+import AppKit
+import OSLog
+import RuneLiteAccountsCore
+import ServiceManagement
+import SwiftUI
+
+/// Never log secrets: only counts, names of keys, nicknames and states go through this logger.
+let log = Logger(subsystem: "io.github.nobluejeans.runelite-accounts", category: "app")
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let jagexLauncherBundleID = "com.jagex.launcher"
+    static let launchAllGap: Duration = .seconds(5)
+
+    let paths = Paths()
+    lazy var keychain = KeychainStore()
+    lazy var store = AccountStore(fileURL: paths.accountsFile)
+    lazy var settings = RuneLiteSettings(paths: paths)
+    lazy var launcher = GameLauncher(paths: paths)
+    lazy var credFile = CredentialsFile(url: paths.credentialsFile)
+    lazy var clientLog = ClientLog(url: paths.clientLog)
+
+    @Published private(set) var accounts: [AccountMetadata] = []
+    @Published private(set) var openAtLogin = false
+    @Published private(set) var isLaunchingAll = false
+    @Published var capture: CaptureSession?
+
+    private var guardTimer: Timer?
+    /// Modification date of a stray credentials file we've already asked about.
+    private var strayFileHandled: Date?
+
+    init() {
+        reload()
+        refreshLoginItemState()
+        recoverInterruptedCapture()
+        startStrayFileGuard()
+    }
+
+    func reload() {
+        do {
+            accounts = try store.load()
+        } catch {
+            log.error("Could not read accounts.json")
+            Dialogs.error("Couldn't read the saved account list", error)
+        }
+    }
+
+    private func persist(_ list: [AccountMetadata]) {
+        do {
+            let renumbered = list.enumerated().map { i, a in var a = a; a.order = i; return a }
+            try store.save(renumbered)
+            accounts = renumbered
+        } catch {
+            Dialogs.error("Couldn't save the account list", error)
+        }
+    }
+
+    // MARK: Launching
+
+    func launch(_ account: AccountMetadata) {
+        do {
+            try launchOrThrow(account)
+        } catch {
+            Dialogs.error("Couldn't launch \(account.nickname)", error)
+        }
+    }
+
+    private func launchOrThrow(_ account: AccountMetadata) throws {
+        guard let data = try keychain.read(account: account.keychainAccount) else {
+            throw AppError.missingKeychainItem(account.nickname)
+        }
+        let creds = try JagexCredentials(encoded: data)
+        try launcher.launch(creds)
+        log.info("Launched RuneLite for \(account.nickname, privacy: .public)")
+    }
+
+    func launchAll() {
+        guard !isLaunchingAll, !accounts.isEmpty else { return }
+        isLaunchingAll = true
+        let list = accounts
+        Task { @MainActor in
+            defer { isLaunchingAll = false }
+            for (i, account) in list.enumerated() {
+                if i > 0 { try? await Task.sleep(for: Self.launchAllGap) }
+                do {
+                    try launchOrThrow(account)
+                } catch {
+                    Dialogs.error("Couldn't launch \(account.nickname)", error)
+                    if !Dialogs.confirm("Continue launching the others?", "", ok: "Continue", cancel: "Stop") { return }
+                }
+            }
+        }
+    }
+
+    // MARK: Removing
+
+    func removeAccount() {
+        guard let index = Dialogs.choose("Remove account", "Choose the account to remove.",
+                                         options: accounts.map(\.menuTitle), ok: "Remove…") else { return }
+        let account = accounts[index]
+        guard Dialogs.confirm("Remove \(account.menuTitle)?",
+                              "Its saved session will be deleted from the Keychain. This can't be undone, but you can add the account again at any time.",
+                              ok: "Remove", style: .warning) else { return }
+        do {
+            try keychain.delete(account: account.keychainAccount)
+            persist(accounts.filter { $0.id != account.id })
+        } catch {
+            Dialogs.error("Couldn't remove \(account.nickname)", error)
+        }
+    }
+
+    // MARK: Adding / refreshing
+
+    func addAccount() {
+        startCapture(target: nil)
+    }
+
+    func refreshAccount() {
+        guard let index = Dialogs.choose("Re-add / refresh account",
+                                         "Choose the account whose session has expired. You'll log in to it again through the Jagex Launcher.",
+                                         options: accounts.map(\.menuTitle), ok: "Continue") else { return }
+        startCapture(target: accounts[index])
+    }
+
+    private func startCapture(target: AccountMetadata?) {
+        if let capture {
+            capture.bringToFront()
+            return
+        }
+        // 1. Nickname
+        var nickname = target?.nickname ?? ""
+        if target == nil {
+            guard let entered = Dialogs.textInput(
+                "Add account",
+                "Give this account a nickname (for example “Main” or “Ironman”). Leave it blank to use the in-game display name.",
+                placeholder: "Nickname (optional)") else { return }
+            nickname = entered
+        }
+
+        // 2. An existing plain-text credentials file is moved into the Keychain first.
+        guard handleExistingCredentialsFile(reason: .beforeCapture) else { return }
+
+        // 3. The capture needs a fresh Jagex Launcher process, so it picks up our environment.
+        guard ensureJagexLauncherNotRunning() else { return }
+
+        let session = CaptureSession(model: self, target: target, nickname: nickname)
+        capture = session
+        session.start()
+    }
+
+    func captureEnded() {
+        capture = nil
+    }
+
+    /// Called by the capture session once a complete session has been read from disk.
+    /// Returns a human-readable summary, or throws.
+    func saveCaptured(_ creds: JagexCredentials, nickname: String, target: AccountMetadata?) throws -> String {
+        if var target {
+            // Sanity-check that it's the same Jagex character before replacing the stored session.
+            if let oldData = try keychain.read(account: target.keychainAccount),
+               let old = try? JagexCredentials(encoded: oldData),
+               old.characterID != creds.characterID {
+                let newName = creds.displayName ?? "a different character"
+                guard Dialogs.confirm(
+                    "This looks like a different account",
+                    "You're refreshing “\(target.menuTitle)”, but the session that was captured is for \(newName). Replace it anyway?",
+                    ok: "Replace", style: .warning) else {
+                    throw AppError.cancelled
+                }
+            }
+            try keychain.save(creds.encoded(), account: target.keychainAccount,
+                              label: "RuneLite Accounts: \(target.nickname)")
+            target.displayName = creds.displayName ?? target.displayName
+            target.dateRefreshed = Date()
+            persist(accounts.map { $0.id == target.id ? target : $0 })
+            return "The session for \(target.menuTitle) has been refreshed and stored in the Keychain."
+        }
+
+        let name = nickname.isEmpty ? (creds.displayName ?? "Account \(accounts.count + 1)") : nickname
+        if let dupe = accounts.first(where: { existing in
+            guard let data = try? keychain.read(account: existing.keychainAccount),
+                  let c = try? JagexCredentials(encoded: data) else { return false }
+            return c.characterID == creds.characterID
+        }) {
+            guard Dialogs.confirm(
+                "Already saved",
+                "This character is already saved as “\(dupe.menuTitle)”. Replace that account's session with the new one?",
+                ok: "Replace") else { throw AppError.cancelled }
+            return try saveCaptured(creds, nickname: name, target: dupe)
+        }
+
+        let meta = AccountMetadata(nickname: name, displayName: creds.displayName, order: accounts.count)
+        try keychain.save(creds.encoded(), account: meta.keychainAccount, label: "RuneLite Accounts: \(name)")
+        persist(accounts + [meta])
+        return "Saved “\(meta.menuTitle)” to the Keychain."
+    }
+
+    // MARK: Plain-text file handling
+
+    enum StrayReason { case beforeCapture, appeared }
+
+    /// Moves an existing credentials.properties into the Keychain as a backup item and deletes it.
+    /// Returns false if the user cancelled.
+    @discardableResult
+    func handleExistingCredentialsFile(reason: StrayReason) -> Bool {
+        guard credFile.exists else { return true }
+        credFile.lockDown()
+
+        let intro = reason == .beforeCapture
+            ? "~/.runelite/credentials.properties already exists. It's a plain-text Jagex session, and it has to be moved out of the way before a new one can be captured."
+            : "A plain-text Jagex session file (~/.runelite/credentials.properties) has appeared. While it exists, RuneLite may log in with it, and anyone who can read your files could too."
+
+        switch credFile.read() {
+        case .credentials(let creds):
+            let who = creds.displayName.map { " for \($0)" } ?? ""
+            let choice = Dialogs.ask(
+                "Plain-text session found\(who)",
+                intro + "\n\nIt will be backed up into the Keychain (not to another file) and then deleted from disk.",
+                buttons: reason == .beforeCapture ? ["Back up and remove", "Cancel"]
+                                                  : ["Back up and remove", "Save as an account…", "Leave it"],
+                style: .warning)
+            if reason == .appeared, choice == 1 {
+                let nick = Dialogs.textInput("Save as an account", "Nickname for this account (blank = display name).",
+                                             placeholder: "Nickname (optional)") ?? ""
+                do {
+                    let summary = try saveCaptured(creds, nickname: nick, target: nil)
+                    try credFile.delete()
+                    Dialogs.info("Saved", summary + "\n\nThe plain-text file has been deleted.")
+                } catch AppError.cancelled {
+                } catch {
+                    Dialogs.error("Couldn't save the account", error)
+                }
+                return true
+            }
+            guard choice == 0 else { return false }
+            do {
+                let backupName = "backup-\(Self.stamp())"
+                try keychain.save(creds.encoded(), account: backupName,
+                                  label: "RuneLite Accounts: backed-up credentials.properties")
+                try credFile.delete()
+                Dialogs.info("Backed up and removed",
+                             "The old session was saved in your login Keychain as “\(KeychainStore.defaultService) / \(backupName)” and the plain-text file was deleted.")
+                return true
+            } catch {
+                Dialogs.error("Couldn't back up the existing credentials file", error)
+                return false
+            }
+        case .incomplete:
+            let ok = Dialogs.confirm(
+                "Unreadable credentials file",
+                intro + "\n\nIt doesn't contain a complete Jagex session, so it can't be backed up. Delete it?",
+                ok: "Delete", style: .warning)
+            if ok { try? credFile.delete() }
+            return ok
+        case .absent:
+            return true
+        }
+    }
+
+    private func startStrayFileGuard() {
+        guardTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkForStrayFile() }
+        }
+    }
+
+    private func checkForStrayFile() {
+        guard capture == nil, credFile.exists else { return }
+        credFile.lockDown()
+        let mtime = credFile.modificationDate
+        guard mtime != strayFileHandled else { return }
+        strayFileHandled = mtime
+        handleExistingCredentialsFile(reason: .appeared)
+    }
+
+    // MARK: Jagex Launcher / settings
+
+    var runningJagexLaunchers: [NSRunningApplication] {
+        NSRunningApplication.runningApplications(withBundleIdentifier: Self.jagexLauncherBundleID)
+    }
+
+    private func ensureJagexLauncherNotRunning() -> Bool {
+        while !runningJagexLaunchers.isEmpty {
+            let choice = Dialogs.ask(
+                "Quit the Jagex Launcher first",
+                "The Jagex Launcher is already open. It needs to be started fresh by this app so RuneLite writes the session for capture. Quit it (log out first if it's signed in to a different account), then click Try again.",
+                buttons: ["Try again", "Quit it for me", "Cancel"])
+            switch choice {
+            case 0: continue
+            case 1:
+                runningJagexLaunchers.forEach { $0.terminate() }
+                Thread.sleep(forTimeInterval: 2)
+            default: return false
+            }
+        }
+        return true
+    }
+
+    private func recoverInterruptedCapture() {
+        guard settings.hasPendingEdit else { return }
+        do {
+            try settings.removeWriteCredentials()
+            Dialogs.info("Cleaned up",
+                         "A previous “Add account” didn't finish, so the temporary --insecure-write-credentials setting has now been removed from RuneLite's launcher settings.")
+        } catch {
+            Dialogs.error("Couldn't remove the temporary RuneLite setting", error)
+        }
+    }
+
+    // MARK: Open at login
+
+    func refreshLoginItemState() {
+        openAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setOpenAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            Dialogs.error("Couldn't change “Open at login”", error)
+        }
+        refreshLoginItemState()
+        if on, SMAppService.mainApp.status == .requiresApproval {
+            Dialogs.info("Approval needed",
+                         "macOS needs you to allow RuneLite Accounts in System Settings › General › Login Items.")
+            SMAppService.openSystemSettingsLoginItems()
+        }
+    }
+
+    static func stamp() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f.string(from: Date())
+    }
+}
+
+enum AppError: Error, LocalizedError {
+    case missingKeychainItem(String)
+    case cancelled
+
+    var errorDescription: String? {
+        switch self {
+        case .missingKeychainItem(let name):
+            return "No saved session for \(name) was found in the Keychain. Use “Re-add / refresh account…”."
+        case .cancelled:
+            return "Cancelled."
+        }
+    }
+}

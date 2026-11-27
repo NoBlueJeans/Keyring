@@ -1,0 +1,13 @@
+# Build outputs
+.build/
+build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+
+# Windows version is kept out of this repo for now
+windows/
+
+# macOS
+.DS_Store
