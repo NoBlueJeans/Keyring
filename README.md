@@ -29,23 +29,31 @@
 
 ## Why
 
-With several separate Jagex accounts (different emails), the official route is to log out of the Jagex Launcher, log in as the next account, and press Play, every time. Keyring captures each account's session once, keeps it in your macOS Keychain, and puts every account in a menu-bar menu:
+With several separate Jagex accounts (different emails), the official route is to log out of the Jagex Launcher, log in as the next account, and press Play, every time. Keyring captures each account's session once, keeps it in your macOS Keychain, and puts every account in a menu-bar menu (the Windows tray menu is the same):
 
 ```text
- ┌──────────────────────────────┐
- │ Main (Zezima)                │  ← click to launch RuneLite as this account
- │ Ironman (Iron Zezima)        │
- │ Alt                          │
- ├──────────────────────────────┤
- │ Launch all                   │
- ├──────────────────────────────┤
- │ Add account…                 │
- │ Re-add / refresh account…    │
- │ Remove account…              │
- ├──────────────────────────────┤
- │ ✓ Open at login              │
- │ Quit Keyring                 │
- └──────────────────────────────┘
+ ┌────────────────────────────────────┐
+ │ Install Keyring 1.6.0…             │  ← only when an update is available
+ │ What's new in 1.6.0                │
+ ├────────────────────────────────────┤
+ │ ● Main (Zezima)                    │  ← ● = open; click to bring it to the front
+ │ Ironman (Iron Zezima)              │  ← click to launch RuneLite as this account
+ │ Alt                                │
+ ├────────────────────────────────────┤
+ │ Launch all                         │  ← skips accounts that are already open
+ ├────────────────────────────────────┤
+ │ Add account…                       │
+ │ Edit accounts…                     │  ← rename, reorder, RuneLite profile per account
+ │ Re-add / refresh account…          │
+ │ Remove account…                    │
+ ├────────────────────────────────────┤
+ │ ✓ Open at login                    │
+ │ ✓ Check for updates automatically  │
+ │ Check for updates now…             │
+ ├────────────────────────────────────┤
+ │ About Keyring (1.5.1)              │  ← shows the installed version
+ │ Quit Keyring                       │
+ └────────────────────────────────────┘
 ```
 
 ## Features
