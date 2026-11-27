@@ -27,7 +27,7 @@ It never talks to Jagex or anything else on the network; the `.exe` doesn't even
 
 ## Install
 
-1. Download **`Keyring.exe`** from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest) and put it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Keyring\Keyring.exe`. It's a single file with no installer, for 64-bit Windows 10 or 11.
+1. Download **`Keyring.exe`** from the [latest release](https://github.com/NoBlueJeans/Keyring/releases/latest) and put it somewhere permanent, for example `%LOCALAPPDATA%\Programs\Keyring\Keyring.exe`. It's a single file with no installer, for 64-bit Windows 10 or 11.
 2. Double-click it. The app isn't code-signed, so Windows SmartScreen may say "Windows protected your PC". Click **More info**, then **Run anyway**.
 3. A tray icon (two people with a key) appears. On Windows 11 it may be hidden behind the **^** arrow next to the clock. You can drag it out to keep it visible.
 

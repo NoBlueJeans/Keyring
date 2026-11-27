@@ -20,7 +20,7 @@
 </p>
 
 > [!TIP]
-> **On Windows?** Keyring for Windows is a system-tray app with the same features. Download `Keyring.exe` from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest), and see [windows/README.md](windows/README.md) for setup. The rest of this page covers the Mac version.
+> **On Windows?** Keyring for Windows is a system-tray app with the same features. Download `Keyring.exe` from the [latest release](https://github.com/NoBlueJeans/Keyring/releases/latest), and see [windows/README.md](windows/README.md) for setup. The rest of this page covers the Mac version.
 
 > [!NOTE]
 > This is an unofficial personal project. It isn't affiliated with or endorsed by Jagex or RuneLite. It only starts the RuneLite client you already have installed, the same way the Jagex Launcher does. Use it at your own risk.
@@ -89,7 +89,7 @@ The Jagex Launcher starts RuneLite with the account's session in environment var
 
 ## Download
 
-1. Download **`Keyring-<version>-macOS.zip`** from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest). It's a universal app for both Apple Silicon and Intel Macs.
+1. Download **`Keyring-<version>-macOS.zip`** from the [latest release](https://github.com/NoBlueJeans/Keyring/releases/latest). It's a universal app for both Apple Silicon and Intel Macs.
 2. Unzip it and drag **Keyring.app** into **Applications**.
 3. Open it. The first time, macOS blocks it, because the app isn't signed with a paid Apple Developer ID or notarised by Apple.
    1. Click **Done** (or **OK**) on the warning.
@@ -111,8 +111,8 @@ shasum -a 256 ~/Downloads/Keyring-*-macOS.zip
 ## Build from source
 
 ```bash
-git clone https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher.git
-cd Osrs-Multiple-Jagex-Account-Launcher
+git clone https://github.com/NoBlueJeans/Keyring.git
+cd Keyring
 ./build.sh
 open ~/Applications/"Keyring.app"
 ```
