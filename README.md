@@ -1,13 +1,15 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="RuneLite Accounts icon">
+  <img src="docs/icon.png" width="128" height="128" alt="Keyring icon">
 </p>
 
-<h1 align="center">RuneLite Accounts</h1>
+<h1 align="center">Keyring</h1>
 
 <p align="center">
   <b>Launch RuneLite as any of your Jagex accounts with one click, from the macOS menu bar.</b><br>
   An Old School RuneScape multi-account launcher for Mac. No Jagex Launcher round-trips, and several clients can run at once.
 </p>
+
+<p align="center"><i>Named after the OSRS key ring, one item that holds all your keys. Keyring keeps all your account sessions in one place: your Mac's Keychain.</i></p>
 
 <p align="center">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple">
@@ -23,7 +25,7 @@
 
 ## Why
 
-With several separate Jagex accounts (different emails), the official route is to log out of the Jagex Launcher, log in as the next account, and press Play, every time. RuneLite Accounts captures each account's session once, keeps it in your macOS Keychain, and puts every account in a menu-bar menu:
+With several separate Jagex accounts (different emails), the official route is to log out of the Jagex Launcher, log in as the next account, and press Play, every time. Keyring captures each account's session once, keeps it in your macOS Keychain, and puts every account in a menu-bar menu:
 
 ```text
  ┌──────────────────────────────┐
@@ -38,7 +40,7 @@ With several separate Jagex accounts (different emails), the official route is t
  │ Remove account…              │
  ├──────────────────────────────┤
  │ ✓ Open at login              │
- │ Quit RuneLite Accounts       │
+ │ Quit Keyring                 │
  └──────────────────────────────┘
 ```
 
@@ -54,22 +56,22 @@ With several separate Jagex accounts (different emails), the official route is t
 
 ## How it works
 
-The Jagex Launcher starts RuneLite with the account's session in environment variables (`JX_SESSION_ID`, `JX_CHARACTER_ID`, `JX_DISPLAY_NAME`, and sometimes `JX_ACCESS_TOKEN` / `JX_REFRESH_TOKEN`). RuneLite Accounts does exactly the same, using a session it saved earlier:
+The Jagex Launcher starts RuneLite with the account's session in environment variables (`JX_SESSION_ID`, `JX_CHARACTER_ID`, `JX_DISPLAY_NAME`, and sometimes `JX_ACCESS_TOKEN` / `JX_REFRESH_TOKEN`). Keyring does exactly the same, using a session it saved earlier:
 
 ```text
  Add account (once per account)
  ───────────────────────────────
- RuneLite Accounts ──opens──▶ Jagex Launcher (with RUNELITE_ARGS=--insecure-write-credentials)
+ Keyring ──opens──▶ Jagex Launcher (with RUNELITE_ARGS=--insecure-write-credentials)
                                    │ you log in and press Play
                                    ▼
                               RuneLite writes ~/.runelite/credentials.properties
                                    │ picked up within ¼ s
                                    ▼
- RuneLite Accounts: chmod 600 → read → delete the file → save to Keychain
+ Keyring: chmod 600 → read → delete the file → save to Keychain
 
  Launch (every time)
  ───────────────────
- Keychain ──▶ RuneLite Accounts ──env vars──▶ /Applications/RuneLite.app
+ Keychain ──▶ Keyring ──env vars──▶ /Applications/RuneLite.app
 ```
 
 `--insecure-write-credentials` is RuneLite's own client option for saving a Jagex session. The app adds it through the `RUNELITE_ARGS` environment variable of the Jagex Launcher it opens, so RuneLite's settings aren't touched. If that ever doesn't reach RuneLite, the app asks before adding the option to RuneLite's launcher settings temporarily. It backs the file up first and removes the option again afterwards.
@@ -83,23 +85,23 @@ The Jagex Launcher starts RuneLite with the account's session in environment var
 
 ## Download
 
-1. Download **`RuneLite-Accounts-<version>-macOS.zip`** from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest). It's a universal app for both Apple Silicon and Intel Macs.
-2. Unzip it and drag **RuneLite Accounts.app** into **Applications**.
+1. Download **`Keyring-<version>-macOS.zip`** from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest). It's a universal app for both Apple Silicon and Intel Macs.
+2. Unzip it and drag **Keyring.app** into **Applications**.
 3. Open it. The first time, macOS blocks it, because the app isn't signed with a paid Apple Developer ID or notarised by Apple.
    1. Click **Done** (or **OK**) on the warning.
-   2. Open **System Settings › Privacy & Security** and scroll down to the message about "RuneLite Accounts".
+   2. Open **System Settings › Privacy & Security** and scroll down to the message about "Keyring".
    3. Click **Open Anyway**, then confirm with your password.
 
    You only need to do this once. If you'd rather use Terminal, this removes the download flag instead:
 
    ```bash
-   xattr -dr com.apple.quarantine /Applications/"RuneLite Accounts.app"
+   xattr -dr com.apple.quarantine /Applications/"Keyring.app"
    ```
 
 To check that your download matches the release, compare its checksum with the `.sha256` file attached to the release:
 
 ```bash
-shasum -a 256 ~/Downloads/RuneLite-Accounts-*-macOS.zip
+shasum -a 256 ~/Downloads/Keyring-*-macOS.zip
 ```
 
 ## Build from source
@@ -108,7 +110,7 @@ shasum -a 256 ~/Downloads/RuneLite-Accounts-*-macOS.zip
 git clone https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher.git
 cd Osrs-Multiple-Jagex-Account-Launcher
 ./build.sh
-open ~/Applications/"RuneLite Accounts.app"
+open ~/Applications/"Keyring.app"
 ```
 
 `build.sh` runs the unit tests, builds a release binary, assembles the `.app` bundle (Info.plist and icon), ad-hoc code-signs it and installs it to `~/Applications`.
@@ -117,7 +119,7 @@ open ~/Applications/"RuneLite Accounts.app"
 |---|---|
 | `./build.sh` | Test, build, sign and install |
 | `./build.sh test` | Run the unit tests only |
-| `./build.sh bundle` | Build `build/RuneLite Accounts.app` without installing |
+| `./build.sh bundle` | Build `build/Keyring.app` without installing |
 | `./build.sh release` | Build a universal app with local paths stripped, then zip it for a GitHub release |
 
 ## Usage
@@ -148,7 +150,7 @@ If RuneLite opens but can't log in, choose **Re-add / refresh account…**, pick
 | What | Where | Notes |
 |---|---|---|
 | Jagex sessions | Login Keychain, service `io.github.nobluejeans.runelite-accounts` | One item per account, *when unlocked, this device only*, never synced to iCloud |
-| Nicknames, display names, order | `~/Library/Application Support/RuneLite Accounts/accounts.json` | Contains no secrets |
+| Nicknames, display names, order | `~/Library/Application Support/Keyring/accounts.json` | Contains no secrets |
 | A pre-existing `credentials.properties` | Keychain item `backup-<date>` | Backed up rather than overwritten |
 
 - Session values are never logged, printed or written to a file by the app. The credentials type redacts itself when printed, and a unit test checks that.
@@ -189,7 +191,7 @@ Make sure you pressed **Play** in the Jagex Launcher with **RuneLite** selected 
 2. Delete the app and its data:
 
    ```bash
-   rm -rf ~/Applications/"RuneLite Accounts.app" ~/Library/"Application Support/RuneLite Accounts"
+   rm -rf ~/Applications/"Keyring.app" ~/Library/"Application Support/Keyring"
    ```
 
 3. Remove any Keychain items that are left, including `backup-…` ones. Repeat this until it reports that the item could not be found:
@@ -217,17 +219,17 @@ Package.swift
 build.sh                      build, sign and install script
 scripts/make-icon.swift       draws the app icon
 Sources/
-  RuneLiteAccountsCore/       no UI, fully unit-tested
+  KeyringCore/                no UI, fully unit-tested
     JagexCredentials.swift      credentials.properties parser and redacted session type
     KeychainStore.swift         generic-password Keychain wrapper
     GameLauncher.swift          starts RuneLite with the session in its environment
     RuneLiteSettings.swift      temporary settings.json edit (fallback only)
     CredentialsFile.swift, ClientLog.swift, AccountStore.swift, Paths.swift
-  RuneLiteAccounts/           SwiftUI MenuBarExtra app
-    RuneLiteAccountsApp.swift   the menu
+  Keyring/                    SwiftUI MenuBarExtra app
+    KeyringApp.swift            the menu
     AppModel.swift              accounts, launching, the stray-file guard
     CaptureSession.swift        the guided add / refresh window
-Tests/RuneLiteAccountsCoreTests/
+Tests/KeyringCoreTests/
 ```
 
 The tests use [Swift Testing](https://developer.apple.com/documentation/testing) and cover the parser (including display names with spaces and escapes), redaction, the Keychain wrapper (with throwaway items), settings backup and restore, and the launch environment. Run them with `./build.sh test`.

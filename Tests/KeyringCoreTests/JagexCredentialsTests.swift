@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import RuneLiteAccountsCore
+@testable import KeyringCore
 
 // All values below are made-up fixtures, not real sessions.
 @Suite("credentials.properties parsing")

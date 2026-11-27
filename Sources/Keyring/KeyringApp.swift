@@ -2,11 +2,11 @@ import AppKit
 import SwiftUI
 
 @main
-struct RuneLiteAccountsApp: App {
+struct KeyringApp: App {
     @StateObject private var model = AppModel()
 
     var body: some Scene {
-        MenuBarExtra("RuneLite Accounts", systemImage: "person.2.badge.key") {
+        MenuBarExtra("Keyring", systemImage: "person.2.badge.key") {
             MenuContent(model: model)
         }
         .menuBarExtraStyle(.menu)
@@ -52,7 +52,7 @@ struct MenuContent: View {
 
         Divider()
 
-        Button("Quit RuneLite Accounts") { NSApp.terminate(nil) }
+        Button("Quit Keyring") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }

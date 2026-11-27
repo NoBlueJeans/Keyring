@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import RuneLiteAccountsCore
+@testable import KeyringCore
 
 /// Uses a throwaway service name per test so it never touches the real app's items.
 @Suite("Keychain wrapper", .serialized)

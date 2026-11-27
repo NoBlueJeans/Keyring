@@ -2,18 +2,18 @@
 import PackageDescription
 
 let package = Package(
-    name: "RuneLiteAccounts",
+    name: "Keyring",
     platforms: [.macOS(.v14)],
     targets: [
         // Everything that can be unit-tested lives here (no UI).
         .target(
-            name: "RuneLiteAccountsCore",
+            name: "KeyringCore",
             linkerSettings: [.linkedFramework("Security")]
         ),
         // The menu-bar app itself.
         .executableTarget(
-            name: "RuneLiteAccounts",
-            dependencies: ["RuneLiteAccountsCore"],
+            name: "Keyring",
+            dependencies: ["KeyringCore"],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),
@@ -21,8 +21,8 @@ let package = Package(
             ]
         ),
         .testTarget(
-            name: "RuneLiteAccountsCoreTests",
-            dependencies: ["RuneLiteAccountsCore"]
+            name: "KeyringCoreTests",
+            dependencies: ["KeyringCore"]
         ),
     ],
     swiftLanguageModes: [.v5]

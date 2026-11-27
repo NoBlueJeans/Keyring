@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds "RuneLite Accounts.app", ad-hoc signs it and installs it to ~/Applications.
+# Builds "Keyring.app", ad-hoc signs it and installs it to ~/Applications.
 #   ./build.sh          build + install
 #   ./build.sh test     run the unit tests only
 #   ./build.sh bundle   build the .app into ./build without installing
@@ -7,8 +7,8 @@
 set -euo pipefail
 cd "${0:a:h}"
 
-APP_NAME="RuneLite Accounts"
-EXE_NAME="RuneLiteAccounts"
+APP_NAME="Keyring"
+EXE_NAME="Keyring"
 BUNDLE_ID="io.github.nobluejeans.runelite-accounts"
 VERSION="1.0.0"
 BUILD_DIR="$PWD/build"
@@ -108,7 +108,7 @@ if [[ "${1:-}" == "release" ]]; then
     echo "!! The app contains a local path from this Mac; refusing to package it." >&2
     exit 1
   fi
-  ZIP="$BUILD_DIR/RuneLite-Accounts-$VERSION-macOS.zip"
+  ZIP="$BUILD_DIR/Keyring-$VERSION-macOS.zip"
   rm -f "$ZIP"
   xattr -cr "$APP"
   ditto -c -k --norsrc --noextattr --keepParent "$APP" "$ZIP"
@@ -124,6 +124,15 @@ if pgrep -x "$EXE_NAME" >/dev/null; then
   echo "    quitting the running copy"
   pkill -x "$EXE_NAME" || true
   sleep 1
+fi
+# Before the rename the app was "RuneLite Accounts"; remove that copy so there's only one.
+if pgrep -x "RuneLiteAccounts" >/dev/null; then
+  pkill -x "RuneLiteAccounts" || true
+  sleep 1
+fi
+if [[ -d "$INSTALL_DIR/RuneLite Accounts.app" ]]; then
+  echo "    removing the old RuneLite Accounts.app"
+  rm -rf "$INSTALL_DIR/RuneLite Accounts.app"
 fi
 rm -rf "$INSTALL_DIR/$APP_NAME.app"
 ditto "$APP" "$INSTALL_DIR/$APP_NAME.app"

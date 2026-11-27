@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import RuneLiteAccountsCore
+@testable import KeyringCore
 
 /// A fake home directory and RuneLite.app under a temp folder.
 struct Sandbox {
@@ -137,6 +137,29 @@ struct ClientLogAndStoreTests {
                                 dateAdded: Date(timeIntervalSince1970: 1_700_000_000))
         try store.save([a, b])
         #expect(try store.load() == [b, a])
+    }
+
+    @Test func migratesLegacyDataFolderOnce() throws {
+        let sb = try Sandbox(); defer { sb.remove() }
+        let fm = FileManager.default
+        let paths = Paths(home: sb.root, appSupport: sb.root.appendingPathComponent("AS/Keyring"))
+        #expect(paths.legacyAppSupport.lastPathComponent == "RuneLite Accounts")
+
+        // Nothing to move.
+        #expect(try paths.migrateLegacyAppSupport() == false)
+
+        // Old folder only: it's moved, contents intact.
+        try fm.createDirectory(at: paths.legacyAppSupport, withIntermediateDirectories: true)
+        try "[]".write(to: paths.legacyAppSupport.appendingPathComponent("accounts.json"), atomically: true, encoding: .utf8)
+        #expect(try paths.migrateLegacyAppSupport() == true)
+        #expect(fm.fileExists(atPath: paths.accountsFile.path))
+        #expect(!fm.fileExists(atPath: paths.legacyAppSupport.path))
+
+        // Both exist: never overwrite the new folder.
+        try fm.createDirectory(at: paths.legacyAppSupport, withIntermediateDirectories: true)
+        try "old".write(to: paths.legacyAppSupport.appendingPathComponent("accounts.json"), atomically: true, encoding: .utf8)
+        #expect(try paths.migrateLegacyAppSupport() == false)
+        #expect(try String(contentsOf: paths.accountsFile, encoding: .utf8) == "[]")
     }
 
     @Test func menuTitles() {

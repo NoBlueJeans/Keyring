@@ -1,6 +1,6 @@
 import AppKit
 import OSLog
-import RuneLiteAccountsCore
+import KeyringCore
 import ServiceManagement
 import SwiftUI
 
@@ -30,6 +30,12 @@ final class AppModel: ObservableObject {
     private var strayFileHandled: Date?
 
     init() {
+        // The app used to be called "RuneLite Accounts"; bring its saved account list along.
+        do {
+            try paths.migrateLegacyAppSupport()
+        } catch {
+            Dialogs.error("Couldn't move your saved account list from the old “RuneLite Accounts” folder", error)
+        }
         reload()
         refreshLoginItemState()
         recoverInterruptedCapture()
@@ -169,7 +175,7 @@ final class AppModel: ObservableObject {
                 }
             }
             try keychain.save(creds.encoded(), account: target.keychainAccount,
-                              label: "RuneLite Accounts: \(target.nickname)")
+                              label: "Keyring: \(target.nickname)")
             target.displayName = creds.displayName ?? target.displayName
             target.dateRefreshed = Date()
             persist(accounts.map { $0.id == target.id ? target : $0 })
@@ -190,7 +196,7 @@ final class AppModel: ObservableObject {
         }
 
         let meta = AccountMetadata(nickname: name, displayName: creds.displayName, order: accounts.count)
-        try keychain.save(creds.encoded(), account: meta.keychainAccount, label: "RuneLite Accounts: \(name)")
+        try keychain.save(creds.encoded(), account: meta.keychainAccount, label: "Keyring: \(name)")
         persist(accounts + [meta])
         return "Saved “\(meta.menuTitle)” to the Keychain."
     }
@@ -236,7 +242,7 @@ final class AppModel: ObservableObject {
             do {
                 let backupName = "backup-\(Self.stamp())"
                 try keychain.save(creds.encoded(), account: backupName,
-                                  label: "RuneLite Accounts: backed-up credentials.properties")
+                                  label: "Keyring: backed-up credentials.properties")
                 try credFile.delete()
                 Dialogs.info("Backed up and removed",
                              "The old session was saved in your login Keychain as “\(KeychainStore.defaultService) / \(backupName)” and the plain-text file was deleted.")
@@ -321,7 +327,7 @@ final class AppModel: ObservableObject {
         refreshLoginItemState()
         if on, SMAppService.mainApp.status == .requiresApproval {
             Dialogs.info("Approval needed",
-                         "macOS needs you to allow RuneLite Accounts in System Settings › General › Login Items.")
+                         "macOS needs you to allow Keyring in System Settings › General › Login Items.")
             SMAppService.openSystemSettingsLoginItems()
         }
     }

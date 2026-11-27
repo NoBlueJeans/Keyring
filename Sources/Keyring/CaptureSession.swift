@@ -1,5 +1,5 @@
 import AppKit
-import RuneLiteAccountsCore
+import KeyringCore
 import SwiftUI
 
 /// One run of the guided "Add account" / "Refresh account" flow.
