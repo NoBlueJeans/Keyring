@@ -25,11 +25,23 @@ final class AppModel: ObservableObject {
     @Published private(set) var isLaunchingAll = false
     @Published var capture: CaptureSession?
 
+    /// Set when GitHub has a newer release than this copy.
+    @Published private(set) var availableUpdate: UpdateChecker.Release?
+    @Published private(set) var isCheckingForUpdates = false
+    @Published private(set) var checkForUpdatesAutomatically: Bool
+
     private var guardTimer: Timer?
+    private var updateTimer: Timer?
     /// Modification date of a stray credentials file we've already asked about.
     private var strayFileHandled: Date?
 
+    private static let autoCheckKey = "checkForUpdatesAutomatically"
+    private static let lastCheckKey = "lastUpdateCheck"
+    private static let checkInterval: TimeInterval = 24 * 60 * 60
+
     init() {
+        UserDefaults.standard.register(defaults: [Self.autoCheckKey: true])
+        checkForUpdatesAutomatically = UserDefaults.standard.bool(forKey: Self.autoCheckKey)
         // The app used to be called "RuneLite Accounts"; bring its saved account list along.
         do {
             try paths.migrateLegacyAppSupport()
@@ -40,6 +52,78 @@ final class AppModel: ObservableObject {
         refreshLoginItemState()
         recoverInterruptedCapture()
         startStrayFileGuard()
+        startUpdateTimer()
+    }
+
+    // MARK: Update notice
+
+    static var currentVersion: AppVersion {
+        let text = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+        return AppVersion(text) ?? AppVersion("0")!
+    }
+
+    func setCheckForUpdatesAutomatically(_ on: Bool) {
+        checkForUpdatesAutomatically = on
+        UserDefaults.standard.set(on, forKey: Self.autoCheckKey)
+        if on { checkForUpdatesIfDue() } else { availableUpdate = nil }
+    }
+
+    /// Checks shortly after launch, then whenever a day has passed since the last check.
+    private func startUpdateTimer() {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            self?.checkForUpdatesIfDue()
+        }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.checkForUpdatesIfDue() }
+        }
+    }
+
+    private func checkForUpdatesIfDue() {
+        guard checkForUpdatesAutomatically else { return }
+        let last = UserDefaults.standard.double(forKey: Self.lastCheckKey)
+        guard Date().timeIntervalSince1970 - last >= Self.checkInterval else { return }
+        Task { await runUpdateCheck(manual: false) }
+    }
+
+    func checkForUpdatesNow() {
+        Task { await runUpdateCheck(manual: true) }
+    }
+
+    private func runUpdateCheck(manual: Bool) async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        defer { isCheckingForUpdates = false }
+        do {
+            let result = try await UpdateChecker(currentVersion: Self.currentVersion).check()
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastCheckKey)
+            switch result {
+            case .updateAvailable(let release):
+                availableUpdate = release
+                log.info("Update available: \(release.version.description, privacy: .public)")
+                if manual {
+                    if Dialogs.confirm("Keyring \(release.version) is available",
+                                       "You have \(Self.currentVersion). Open the release page to download it?",
+                                       ok: "Open Release Page", cancel: "Later") {
+                        openUpdatePage()
+                    }
+                }
+            case .upToDate(let latest):
+                availableUpdate = nil
+                if manual {
+                    Dialogs.info("Keyring is up to date",
+                                 "You have version \(Self.currentVersion). The latest release is \(latest).")
+                }
+            }
+        } catch {
+            // Automatic checks fail silently (e.g. offline); manual ones say why.
+            if manual { Dialogs.error("Couldn't check for updates", error) }
+        }
+    }
+
+    func openUpdatePage() {
+        guard let release = availableUpdate else { return }
+        NSWorkspace.shared.open(release.pageURL)
     }
 
     func reload() {

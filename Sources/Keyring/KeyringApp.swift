@@ -19,6 +19,11 @@ struct MenuContent: View {
     var body: some View {
         let capturing = model.capture != nil
 
+        if let update = model.availableUpdate {
+            Button("Update available: Keyring \(update.version.description)…") { model.openUpdatePage() }
+            Divider()
+        }
+
         if model.accounts.isEmpty {
             Text("No accounts yet. Use “Add account…”")
         } else {
@@ -49,6 +54,12 @@ struct MenuContent: View {
             get: { model.openAtLogin },
             set: { model.setOpenAtLogin($0) }
         ))
+        Toggle("Check for updates automatically", isOn: Binding(
+            get: { model.checkForUpdatesAutomatically },
+            set: { model.setCheckForUpdatesAutomatically($0) }
+        ))
+        Button(model.isCheckingForUpdates ? "Checking for updates…" : "Check for updates now…") { model.checkForUpdatesNow() }
+            .disabled(model.isCheckingForUpdates)
 
         Divider()
 

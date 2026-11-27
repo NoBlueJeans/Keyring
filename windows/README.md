@@ -2,7 +2,7 @@
 
 A system-tray app that launches RuneLite logged in to any of several Jagex accounts with one click. Several clients can run at the same time. It's the Windows version of [Keyring for macOS](../README.md) and works the same way.
 
-It never talks to Jagex or anything else on the network; the `.exe` doesn't even link Windows' networking libraries. Its only job is to start `RuneLite.exe` with the right Jagex session.
+It never talks to Jagex. Its only job is to start `RuneLite.exe` with the right Jagex session. The one network request it makes is an optional daily check that asks GitHub for the latest Keyring version number, and it sends nothing about you or your accounts.
 
 ## How it works
 
@@ -60,6 +60,12 @@ To test: close any RuneLite window logged in to that account, then click the acc
 
 **Don't set RuneLite to "Run as administrator".** If RuneLite runs as administrator and this app or the Jagex Launcher doesn't, Windows blocks the session from reaching RuneLite. RuneLite's own code warns about this.
 
+## Updates
+
+Once a day Keyring asks GitHub whether a newer release exists. If one does, you get a tray notification (once per version), and **Update available: Keyring x.y.z…** appears at the top of the tray menu and opens the release page. **Check for updates now…** checks straight away, and **Check for updates automatically** turns the daily check off. Nothing is downloaded or installed automatically.
+
+The check is an HTTPS request to `api.github.com`, using Windows' own TLS. It sends no account information and identifies itself only as `Keyring-update-check`.
+
 ## When a session expires
 
 Use **Re-add / refresh account ▸ (account)**, then repeat the capture steps. The entry is replaced in place, and you're warned if the captured session is for a different character than before.
@@ -91,6 +97,7 @@ On Windows: install Rust from rustup.rs (with the Visual Studio C++ build tools 
 
 - **Portable core**, unit-tested on any OS with `cargo test`:
   - `src/credentials.rs`: parser and redacted session type
+  - `src/update.rs`: version comparison and the GitHub "latest release" check
   - `src/secret_store.rs`: per-account storage and chunking
   - `src/settings.rs`, `src/client_log.rs`, `src/credfile.rs`, `src/env.rs`, `src/paths.rs`, `src/accounts.rs`
 - **Windows-only** (`src/win/`):

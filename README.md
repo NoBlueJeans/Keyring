@@ -16,7 +16,7 @@
   <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-555">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
-  <img alt="No network access" src="https://img.shields.io/badge/network-none-2ea44f">
+  <img alt="Never contacts Jagex" src="https://img.shields.io/badge/network-update%20check%20only-2ea44f">
 </p>
 
 > [!TIP]
@@ -55,7 +55,8 @@ With several separate Jagex accounts (different emails), the official route is t
 - **A guided "Add account" flow** that opens the Jagex Launcher, waits for you to press Play, and saves the session automatically.
 - **Sessions stored only in the macOS Keychain**, never in plain-text files.
 - **Menu-bar only**: no Dock icon, and an optional **Open at login**.
-- **No network access at all.** The app never talks to Jagex or anyone else.
+- **Never talks to Jagex.** The only network request is an optional daily update check that asks GitHub for the latest version number.
+- **Update notice**: the menu shows **Update available** when a new release is out.
 - **Builds with Apple's Command Line Tools.** Full Xcode isn't needed.
 
 ## How it works
@@ -145,6 +146,10 @@ Click an account in the menu, or choose **Launch all**. If that account is alrea
 
 If RuneLite opens but can't log in, choose **Re-add / refresh account…**, pick the account, and repeat the capture steps. The saved session is replaced in place, and you're warned if it belongs to a different character.
 
+### Updates
+
+Once a day Keyring asks GitHub whether a newer release exists. If one does, **Update available: Keyring x.y.z…** appears at the top of the menu and opens the release page. **Check for updates now…** checks straight away, and you can turn the daily check off with **Check for updates automatically**. Nothing is downloaded or installed automatically.
+
 ### Remove an account
 
 **Remove account…** deletes the account's session from the Keychain.
@@ -161,6 +166,7 @@ If RuneLite opens but can't log in, choose **Re-add / refresh account…**, pick
 - Only the five `JX_*` keys are read from the file or passed to RuneLite. Any inherited `JX_*`, `RUNELITE_ARGS` or `RUNELITE_VMARGS` variables are removed before launch.
 - A background check catches any stray `credentials.properties` and offers to move it into the Keychain. Launches are refused while one exists.
 - **The one unavoidable plain-text moment:** RuneLite's capture option writes the session to disk in plain text. The app shrinks that to well under a second during "Add account" and never writes the session anywhere itself.
+- **Network:** the only connection the app ever makes is the update check: an HTTPS request to `api.github.com` for this repository's latest release number. It sends no account information, uses no cookies or stored credentials, and identifies itself only as `Keyring-update-check`. The link it opens is built from the version number, never taken from GitHub's response. Turn it off with **Check for updates automatically**.
 - **Environment exposure:** while RuneLite runs, other processes running as your user can read its environment. That's the same exposure as launching from the Jagex Launcher.
 
 ## Troubleshooting
@@ -228,6 +234,7 @@ Sources/
     KeychainStore.swift         generic-password Keychain wrapper
     GameLauncher.swift          starts RuneLite with the session in its environment
     RuneLiteSettings.swift      temporary settings.json edit (fallback only)
+    UpdateChecker.swift         daily "update available" check against GitHub releases
     CredentialsFile.swift, ClientLog.swift, AccountStore.swift, Paths.swift
   Keyring/                    SwiftUI MenuBarExtra app
     KeyringApp.swift            the menu

@@ -62,6 +62,21 @@ pub fn save_accounts(path: &Path, accounts: &mut [AccountMetadata]) -> Result<()
 pub struct AppConfig {
     pub runelite_dir: Option<PathBuf>,
     pub jagex_launcher: Option<PathBuf>,
+    /// None = never set (treated as on).
+    #[serde(default)]
+    pub check_for_updates: Option<bool>,
+    /// Unix seconds of the last successful update check.
+    #[serde(default)]
+    pub last_update_check: Option<u64>,
+    /// Newest version we've already shown a tray notification for.
+    #[serde(default)]
+    pub notified_update: Option<String>,
+}
+
+impl AppConfig {
+    pub fn checks_for_updates(&self) -> bool {
+        self.check_for_updates.unwrap_or(true)
+    }
 }
 
 pub fn load_config(path: &Path) -> AppConfig {

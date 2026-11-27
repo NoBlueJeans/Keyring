@@ -14,6 +14,7 @@ use crate::credfile::{CredentialsFile, ReadResult};
 use crate::paths::{Paths, JAGEX_LAUNCHER_EXE, RUNELITE_EXE};
 use crate::secret_store::SecretStore;
 use crate::settings::RuneLiteSettings;
+use crate::update;
 use crate::{SERVICE, WRITE_CREDENTIALS_FLAG};
 use anyhow::{anyhow, Result};
 use native_windows_gui as nwg;
@@ -28,6 +29,9 @@ const TITLE: &str = "Keyring";
 const POLL: Duration = Duration::from_millis(250);
 const LAUNCH_GAP: Duration = Duration::from_secs(5);
 
+/// (was it a manual check?, result) handed from the background check to the UI thread.
+type UpdateSlot = std::sync::Arc<std::sync::Mutex<Option<(bool, Result<update::Outcome>)>>>;
+
 #[derive(Clone)]
 enum Action {
     Launch(String),
@@ -37,6 +41,9 @@ enum Action {
     Refresh(String),
     Remove(String),
     ToggleLogin,
+    OpenUpdate,
+    ToggleUpdateChecks,
+    CheckUpdatesNow,
     Quit,
 }
 
@@ -97,6 +104,12 @@ pub struct App {
     guard_timer: nwg::AnimationTimer,
     poll_timer: nwg::AnimationTimer,
     launch_timer: nwg::AnimationTimer,
+    update_timer: nwg::AnimationTimer,
+    update_notice: nwg::Notice,
+    /// Filled by the background update check, read on the UI thread when `update_notice` fires.
+    update_result: UpdateSlot,
+    update_checking: Cell<bool>,
+    available_update: RefCell<Option<update::Release>>,
     handler: RefCell<Option<nwg::EventHandler>>,
 
     menu: RefCell<Option<TrayMenu>>,
@@ -183,6 +196,9 @@ impl App {
         nwg::AnimationTimer::builder().parent(&app.window).interval(Duration::from_secs(3)).active(true).build(&mut app.guard_timer)?;
         nwg::AnimationTimer::builder().parent(&app.window).interval(POLL).active(false).build(&mut app.poll_timer)?;
         nwg::AnimationTimer::builder().parent(&app.window).interval(LAUNCH_GAP).active(false).build(&mut app.launch_timer)?;
+        // Ticks every minute; a check only runs once a day has passed since the last one.
+        nwg::AnimationTimer::builder().parent(&app.window).interval(Duration::from_secs(60)).active(true).build(&mut app.update_timer)?;
+        nwg::Notice::builder().parent(&app.window).build(&mut app.update_notice)?;
 
         let app = Rc::new(app);
         let weak = Rc::downgrade(&app);
@@ -317,6 +333,8 @@ impl App {
             E::OnTimerTick if handle == self.guard_timer.handle => self.guard_tick(),
             E::OnTimerTick if handle == self.poll_timer.handle => self.capture_tick(),
             E::OnTimerTick if handle == self.launch_timer.handle => self.launch_next(),
+            E::OnTimerTick if handle == self.update_timer.handle => self.check_updates_if_due(),
+            E::OnNotice if handle == self.update_notice.handle => self.finish_update_check(),
             E::OnButtonClick => self.capture_button(handle),
             E::OnKeyEnter => {
                 // Enter in the nickname box = Continue.
@@ -401,6 +419,10 @@ impl App {
             Ok(h)
         }
 
+        if let Some(update) = self.available_update.borrow().clone() {
+            item(&mut m, root, &format!("Update available: Keyring {}…", update.version), Action::OpenUpdate, false, false)?;
+            sep(&mut m, root)?;
+        }
         if accounts.is_empty() {
             item(&mut m, root, "No accounts yet: use “Add account…”", Action::Add, true, false)?;
         } else {
@@ -427,6 +449,9 @@ impl App {
         }
         sep(&mut m, root)?;
         item(&mut m, root, "Open at login", Action::ToggleLogin, false, system::open_at_login_enabled())?;
+        item(&mut m, root, "Check for updates automatically", Action::ToggleUpdateChecks, false, self.config.borrow().checks_for_updates())?;
+        let checking = self.update_checking.get();
+        item(&mut m, root, if checking { "Checking for updates…" } else { "Check for updates now…" }, Action::CheckUpdatesNow, checking, false)?;
         sep(&mut m, root)?;
         item(&mut m, root, "Quit Keyring", Action::Quit, false, false)?;
         Ok(m)
@@ -464,6 +489,16 @@ impl App {
                     self.remove_account(&a);
                 }
             }
+            Action::OpenUpdate => self.open_update_page(),
+            Action::ToggleUpdateChecks => {
+                let on = !self.config.borrow().checks_for_updates();
+                self.config.borrow_mut().check_for_updates = Some(on);
+                self.save_config();
+                if !on {
+                    *self.available_update.borrow_mut() = None;
+                }
+            }
+            Action::CheckUpdatesNow => self.start_update_check(true),
             Action::ToggleLogin => {
                 let on = !system::open_at_login_enabled();
                 if let Err(e) = system::set_open_at_login(on) {
@@ -471,6 +506,86 @@ impl App {
                 }
             }
             Action::Quit => nwg::stop_thread_dispatch(),
+        }
+    }
+
+    // ---------------------------------------------------------------- update notice
+
+    fn check_updates_if_due(&self) {
+        let cfg = self.config.borrow().clone();
+        if !cfg.checks_for_updates() || self.update_checking.get() {
+            return;
+        }
+        let due = cfg.last_update_check.map(|t| accounts::now_unix().saturating_sub(t) >= 24 * 60 * 60).unwrap_or(true);
+        if due {
+            self.start_update_check(false);
+        }
+    }
+
+    /// Runs the check on a background thread so the tray never freezes; the result comes back
+    /// through `update_notice`.
+    fn start_update_check(&self, manual: bool) {
+        if self.update_checking.replace(true) {
+            return;
+        }
+        let slot = self.update_result.clone();
+        let sender = self.update_notice.sender();
+        std::thread::spawn(move || {
+            let result = update::check(update::Version::current());
+            if let Ok(mut s) = slot.lock() {
+                *s = Some((manual, result));
+            }
+            sender.notice();
+        });
+    }
+
+    fn finish_update_check(&self) {
+        self.update_checking.set(false);
+        let Some((manual, result)) = self.update_result.lock().ok().and_then(|mut s| s.take()) else { return };
+        let current = update::Version::current();
+        match result {
+            Ok(update::Outcome::UpdateAvailable(release)) => {
+                self.config.borrow_mut().last_update_check = Some(accounts::now_unix());
+                let version = release.version.to_string();
+                *self.available_update.borrow_mut() = Some(release);
+                if manual {
+                    let msg = format!("Keyring {version} is available. You have {current}.\n\nOpen the release page to download it?");
+                    if self.yes_no("Update available", &msg, false) {
+                        self.open_update_page();
+                    }
+                } else if self.config.borrow().notified_update.as_deref() != Some(version.as_str()) {
+                    // One tray notification per new version.
+                    self.config.borrow_mut().notified_update = Some(version.clone());
+                    self.tray.show(
+                        &format!("Keyring {version} is available. Open the tray menu to get it."),
+                        Some(TITLE),
+                        Some(nwg::TrayNotificationFlags::USER_ICON | nwg::TrayNotificationFlags::QUIET),
+                        Some(&self.icon),
+                    );
+                }
+                self.save_config();
+            }
+            Ok(update::Outcome::UpToDate { latest }) => {
+                self.config.borrow_mut().last_update_check = Some(accounts::now_unix());
+                *self.available_update.borrow_mut() = None;
+                self.save_config();
+                if manual {
+                    self.info("Keyring is up to date", &format!("You have version {current}. The latest release is {latest}."));
+                }
+            }
+            // Automatic checks fail silently (e.g. offline); manual ones say why.
+            Err(e) => {
+                if manual {
+                    self.error("Couldn't check for updates", &e);
+                }
+            }
+        }
+    }
+
+    fn open_update_page(&self) {
+        let Some(release) = self.available_update.borrow().clone() else { return };
+        if let Err(e) = system::open_url(&release.page_url()) {
+            self.error("Couldn't open the release page", &e);
         }
     }
 

@@ -150,3 +150,21 @@ pub fn migrate_legacy_open_at_login() -> Result<()> {
     }
     Ok(())
 }
+
+/// Opens an https link in the default browser.
+pub fn open_url(url: &str) -> Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    if !url.starts_with("https://") {
+        bail!("refusing to open a non-https link");
+    }
+    let verb = wide("open");
+    let target = wide(url);
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), 1)
+    };
+    // ShellExecute returns a value greater than 32 on success.
+    if (r as isize) <= 32 {
+        bail!("Windows couldn't open {url}");
+    }
+    Ok(())
+}
