@@ -10,7 +10,7 @@ cd "${0:a:h}"
 APP_NAME="Keyring"
 EXE_NAME="Keyring"
 BUNDLE_ID="io.github.nobluejeans.runelite-accounts"
-VERSION="1.5.1"
+VERSION="1.5.2"
 BUILD_DIR="$PWD/build"
 APP="$BUILD_DIR/$APP_NAME.app"
 # Install where Keyring already lives (e.g. /Applications for a downloaded copy), else ~/Applications.

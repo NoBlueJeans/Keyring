@@ -37,6 +37,7 @@ type UpdateSlot = std::sync::Arc<std::sync::Mutex<Option<(bool, Result<update::O
 enum Action {
     Launch(String),
     EditAccounts,
+    Rename(String),
     LaunchAll,
     Add,
     ShowCapture,
@@ -496,6 +497,10 @@ impl App {
             item(&mut m, root, "Show the add-account window", Action::ShowCapture, false, false)?;
         } else {
             item(&mut m, root, "Add account…", Action::Add, false, false)?;
+            let rename = submenu(&mut m, root, "Rename account", accounts.is_empty())?;
+            for a in &accounts {
+                item(&mut m, rename, &a.menu_title(), Action::Rename(a.id.clone()), false, false)?;
+            }
             item(&mut m, root, "Edit accounts…", Action::EditAccounts, accounts.is_empty(), false)?;
             let refresh = submenu(&mut m, root, "Re-add / refresh account", accounts.is_empty())?;
             for a in &accounts {
@@ -546,6 +551,17 @@ impl App {
                 }
             }
             Action::EditAccounts => self.show_editor(),
+            Action::Rename(id) => {
+                // Open Edit accounts on that account, with the nickname ready to type over.
+                self.show_editor();
+                let index = self.accounts.borrow().iter().position(|a| a.id == id);
+                self.refresh_editor(index);
+                if let Some(e) = self.editor.borrow().as_ref() {
+                    e.ui.nick.set_focus();
+                    let len = e.ui.nick.len();
+                    e.ui.nick.set_selection(0..len);
+                }
+            }
             Action::LaunchAll => {
                 self.refresh_running();
                 // Accounts that are already open are skipped, so their clients aren't logged out.

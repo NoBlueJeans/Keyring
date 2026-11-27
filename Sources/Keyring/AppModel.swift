@@ -288,6 +288,22 @@ final class AppModel: ObservableObject {
 
     func availableProfiles() -> [RuneLiteProfiles.Profile] { RuneLiteProfiles.load(paths: paths) }
 
+    /// Menu shortcut for renaming: pick an account, type its new nickname.
+    func renameAccountPrompt() {
+        guard let index = Dialogs.choose("Rename account", "Choose the account to rename.",
+                                         options: accounts.map(\.menuTitle), ok: "Continue") else { return }
+        let account = accounts[index]
+        let hint = account.displayName.map { "In-game name: \($0)." } ?? ""
+        guard let name = Dialogs.textInput("Rename “\(account.nickname)”",
+                                           "The nickname is what Keyring shows in its menu. \(hint)",
+                                           placeholder: "Nickname", initial: account.nickname, ok: "Rename") else { return }
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Dialogs.info("Nickname can't be empty", "The account keeps its current name, “\(account.nickname)”.")
+            return
+        }
+        rename(account.id, to: name)
+    }
+
     func rename(_ id: UUID, to nickname: String) {
         let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let i = accounts.firstIndex(where: { $0.id == id }), accounts[i].nickname != name else { return }

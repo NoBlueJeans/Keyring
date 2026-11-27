@@ -46,6 +46,8 @@ struct MenuContent: View {
             Button("Show “\(capture.title)”…") { capture.bringToFront() }
         } else {
             Button("Add account…") { model.addAccount() }
+            Button("Rename account…") { model.renameAccountPrompt() }
+                .disabled(model.accounts.isEmpty)
             Button("Edit accounts…") { model.showEditAccounts() }
                 .disabled(model.accounts.isEmpty)
             Button("Re-add / refresh account…") { model.refreshAccount() }
