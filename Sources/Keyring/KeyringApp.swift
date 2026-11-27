@@ -69,6 +69,7 @@ struct MenuContent: View {
 
         Divider()
 
+        Button("About Keyring (\(AppModel.currentVersion.description))") { model.showAbout() }
         Button("Quit Keyring") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }

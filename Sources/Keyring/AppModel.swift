@@ -122,6 +122,36 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The standard macOS About panel, with a link to the project and the not-affiliated note.
+    func showAbout() {
+        let credits = NSMutableAttributedString()
+        let body: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor,
+        ]
+        let note: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        credits.append(NSAttributedString(string: "Launch RuneLite as any of your Jagex accounts with one click.\n\n", attributes: body))
+        var link = body
+        link[.link] = URL(string: "https://github.com/\(UpdateChecker.repository)")!
+        credits.append(NSAttributedString(string: "github.com/\(UpdateChecker.repository)", attributes: link))
+        credits.append(NSAttributedString(string: "\n\nUnofficial project, not affiliated with Jagex or RuneLite.", attributes: note))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        credits.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: credits.length))
+
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .applicationName: "Keyring",
+            .applicationVersion: Self.currentVersion.description,
+            // The build number duplicates the version; leave it out so the panel just says "Version x.y.z".
+            .version: "",
+            .credits: credits,
+        ])
+    }
+
     func openUpdatePage() {
         guard let release = availableUpdate else { return }
         NSWorkspace.shared.open(release.pageURL)

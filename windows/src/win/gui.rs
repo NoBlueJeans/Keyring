@@ -47,6 +47,7 @@ enum Action {
     InstallUpdate,
     ToggleUpdateChecks,
     CheckUpdatesNow,
+    About,
     Quit,
 }
 
@@ -511,6 +512,7 @@ impl App {
         let checking = self.update_checking.get();
         item(&mut m, root, if checking { "Checking for updates…" } else { "Check for updates now…" }, Action::CheckUpdatesNow, checking, false)?;
         sep(&mut m, root)?;
+        item(&mut m, root, &format!("About Keyring ({})", update::Version::current()), Action::About, false, false)?;
         item(&mut m, root, "Quit Keyring", Action::Quit, false, false)?;
         Ok(m)
     }
@@ -588,6 +590,18 @@ impl App {
                 let on = !system::open_at_login_enabled();
                 if let Err(e) = system::set_open_at_login(on) {
                     self.error("Couldn't change “Open at login”", &e);
+                }
+            }
+            Action::About => {
+                let msg = format!(
+                    "Keyring {}\n\nLaunch RuneLite as any of your Jagex accounts with one click.\n\ngithub.com/{}\n\nUnofficial project, not affiliated with Jagex or RuneLite.\n\nOpen the project page on GitHub?",
+                    update::Version::current(),
+                    update::REPOSITORY
+                );
+                if self.yes_no("About Keyring", &msg, false) {
+                    if let Err(e) = system::open_url(&format!("https://github.com/{}", update::REPOSITORY)) {
+                        self.error("Couldn't open the project page", &e);
+                    }
                 }
             }
             Action::Quit => nwg::stop_thread_dispatch(),
