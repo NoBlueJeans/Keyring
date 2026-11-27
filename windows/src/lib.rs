@@ -8,6 +8,8 @@ pub mod credentials;
 pub mod credfile;
 pub mod env;
 pub mod paths;
+pub mod profiles;
+pub mod running;
 pub mod secret_store;
 pub mod settings;
 pub mod update;

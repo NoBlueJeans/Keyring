@@ -70,6 +70,11 @@ Versions before 1.4.0 can't install updates themselves; download 1.4.0 or later 
 
 The check is an HTTPS request to `api.github.com`, using Windows' own TLS. It sends no account information and identifies itself only as `Keyring-update-check`.
 
+## Launching, running clients and profiles
+
+- Accounts with a RuneLite client open are marked **●** in the tray menu. Clicking one asks whether to bring it to the front or open another (which logs the open one out), and **Launch all** skips them. Only clients started from Keyring are recognised.
+- **Edit accounts…** renames and reorders accounts, and sets a **RuneLite profile** per account, so each opens with its own plugins and settings. Only existing profiles without spaces in their names can be chosen. **RuneLite decides** leaves it to RuneLite, including any profile you've set as default for that account in RuneLite's Profiles panel.
+
 ## When a session expires
 
 Use **Re-add / refresh account ▸ (account)**, then repeat the capture steps. The entry is replaced in place, and you're warned if the captured session is for a different character than before.
@@ -101,6 +106,7 @@ On Windows: install Rust from rustup.rs (with the Visual Studio C++ build tools 
 
 - **Portable core**, unit-tested on any OS with `cargo test`:
   - `src/credentials.rs`: parser and redacted session type
+  - `src/profiles.rs`, `src/running.rs`: RuneLite profiles and tracking which accounts are open
   - `src/update.rs`: version comparison, the GitHub "latest release" check, and signed-update verification and install
   - `src/secret_store.rs`: per-account storage and chunking
   - `src/settings.rs`, `src/client_log.rs`, `src/credfile.rs`, `src/env.rs`, `src/paths.rs`, `src/accounts.rs`

@@ -52,6 +52,9 @@ With several separate Jagex accounts (different emails), the official route is t
 
 - **One-click launch** of any saved account, and **Launch all** with a short gap between clients.
 - **Multiple clients at once**, because each launch is independent and nothing is shared on disk.
+- **Knows what's open**: accounts with a client open are marked ●. Clicking one offers to bring it to the front rather than logging it out with a second login, and **Launch all** skips accounts that are already open.
+- **A RuneLite profile per account**: open each account with its own RuneLite profile (plugins, layout, settings).
+- **Edit accounts**: rename and reorder accounts.
 - **A guided "Add account" flow** that opens the Jagex Launcher, waits for you to press Play, and saves the session automatically.
 - **Sessions stored only in the macOS Keychain**, never in plain-text files.
 - **Menu-bar only**: no Dock icon, and an optional **Open at login**.
@@ -140,7 +143,13 @@ open ~/Applications/"Keyring.app"
 
 ### Launch
 
-Click an account in the menu, or choose **Launch all**. If that account is already open in another RuneLite window, close that window first.
+Click an account in the menu, or choose **Launch all**. Accounts with a RuneLite client open are marked **●**: clicking one offers **Bring to Front** (or **Open Another**, which logs the open one out), and **Launch all** skips them. Only clients started from Keyring are recognised; Keyring tags each launch with a harmless `KEYRING_ACCOUNT` id to tell them apart.
+
+### Edit accounts and RuneLite profiles
+
+**Edit accounts…** lets you rename accounts, change their menu order, and choose a **RuneLite profile** for each, so each account opens with its own plugins and settings. Only existing RuneLite profiles are offered, because RuneLite would silently create an empty profile for an unknown name. Profiles with spaces in their names can't be passed to RuneLite at launch, so rename those in RuneLite first.
+
+**RuneLite decides** (the default) leaves the choice to RuneLite, which also lets you mark a profile as the default for an account in its Profiles panel ("Set profile as default for the current RuneScape account"). That works with Keyring too.
 
 ### When a session expires
 
@@ -247,11 +256,14 @@ Sources/
     RuneLiteSettings.swift      temporary settings.json edit (fallback only)
     UpdateChecker.swift         daily "update available" check against GitHub releases
     UpdateInstaller.swift       signed-update verification, install and relaunch
+    RuneLiteProfiles.swift      reads RuneLite's profile list for the per-account picker
+    RunningClients.swift        finds open clients Keyring started (by their KEYRING_ACCOUNT tag)
     CredentialsFile.swift, ClientLog.swift, AccountStore.swift, Paths.swift
   Keyring/                    SwiftUI MenuBarExtra app
     KeyringApp.swift            the menu
     AppModel.swift              accounts, launching, the stray-file guard
     CaptureSession.swift        the guided add / refresh window
+    EditAccountsWindow.swift    rename, reorder and choose a profile per account
 Tests/KeyringCoreTests/
 ```
 

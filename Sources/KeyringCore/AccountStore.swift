@@ -9,9 +9,12 @@ public struct AccountMetadata: Codable, Equatable, Identifiable, Sendable {
     public var order: Int
     public var dateAdded: Date
     public var dateRefreshed: Date?
+    /// RuneLite configuration profile to open this account with (nil = RuneLite decides).
+    public var profile: String?
 
     public init(id: UUID = UUID(), nickname: String, displayName: String?, order: Int,
-                dateAdded: Date = Date(), dateRefreshed: Date? = nil) {
+                dateAdded: Date = Date(), dateRefreshed: Date? = nil, profile: String? = nil) {
+        self.profile = profile
         self.id = id
         self.nickname = nickname
         self.displayName = displayName

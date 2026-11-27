@@ -36,6 +36,7 @@ public struct Paths: Sendable {
 
     public var dotRuneLite: URL { home.appendingPathComponent(".runelite", isDirectory: true) }
     public var credentialsFile: URL { dotRuneLite.appendingPathComponent("credentials.properties") }
+    public var runeLiteProfiles: URL { dotRuneLite.appendingPathComponent("profiles2/profiles.json") }
     public var clientLog: URL { dotRuneLite.appendingPathComponent("logs/client.log") }
 
     public var runeLiteExecutable: URL { runeLiteApp.appendingPathComponent("Contents/MacOS/RuneLite") }

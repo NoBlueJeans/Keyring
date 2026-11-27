@@ -36,6 +36,7 @@ type UpdateSlot = std::sync::Arc<std::sync::Mutex<Option<(bool, Result<update::O
 #[derive(Clone)]
 enum Action {
     Launch(String),
+    EditAccounts,
     LaunchAll,
     Add,
     ShowCapture,
@@ -95,6 +96,30 @@ struct Capture {
     finished: bool,
 }
 
+/// "Edit accounts…": rename, reorder and choose a RuneLite profile per account.
+#[derive(Default)]
+struct EditorUi {
+    window: nwg::Window,
+    list_label: nwg::Label,
+    list: nwg::ListBox<String>,
+    nick_label: nwg::Label,
+    nick: nwg::TextInput,
+    rename: nwg::Button,
+    profile_label: nwg::Label,
+    profile: nwg::ComboBox<String>,
+    note: nwg::Label,
+    up: nwg::Button,
+    down: nwg::Button,
+    close: nwg::Button,
+}
+
+struct Editor {
+    ui: EditorUi,
+    handler: Option<nwg::EventHandler>,
+    /// Profile names in the order shown in the combo box (index 0 = "RuneLite decides").
+    profiles: Vec<crate::profiles::Profile>,
+}
+
 #[derive(Default)]
 pub struct App {
     window: nwg::MessageWindow,
@@ -124,6 +149,9 @@ pub struct App {
     accounts: RefCell<Vec<AccountMetadata>>,
     capture: RefCell<Option<Capture>>,
     retired: RefCell<Vec<Capture>>,
+    editor: RefCell<Option<Editor>>,
+    retired_editors: RefCell<Vec<Editor>>,
+    tracker: RefCell<crate::running::Tracker>,
     launch_queue: RefCell<VecDeque<AccountMetadata>>,
     stray_seen: Cell<Option<SystemTime>>,
     dialogs_open: Cell<u32>,
@@ -347,7 +375,11 @@ impl App {
             E::OnTimerTick if handle == self.update_timer.handle => self.check_updates_if_due(),
             E::OnNotice if handle == self.update_notice.handle => self.finish_update_check(),
             E::OnNotice if handle == self.install_notice.handle => self.finish_install(),
+            E::OnButtonClick if self.is_editor_control(handle) => self.editor_button(handle),
+            E::OnListBoxSelect if self.is_editor_control(handle) => self.editor_select_changed(),
+            E::OnComboxBoxSelection if self.is_editor_control(handle) => self.editor_profile_changed(),
             E::OnButtonClick => self.capture_button(handle),
+            E::OnKeyEnter if self.is_editor_control(handle) => self.editor_rename(),
             E::OnKeyEnter => {
                 // Enter in the nickname box = Continue.
                 let primary = self.capture.try_borrow().ok().and_then(|c| {
@@ -365,6 +397,14 @@ impl App {
                     .and_then(|c| c.as_ref().map(|c| c.ui.window.handle == handle))
                     .unwrap_or(false);
                 let is_retired = self.retired.try_borrow().map(|r| r.iter().any(|c| c.ui.window.handle == handle)).unwrap_or(false);
+                let is_editor = self.editor.try_borrow().ok().and_then(|e| e.as_ref().map(|e| e.ui.window.handle == handle)).unwrap_or(false);
+                if is_editor {
+                    if let nwg::EventData::OnWindowClose(d) = data {
+                        d.close(false);
+                    }
+                    self.close_editor();
+                    return;
+                }
                 if is_capture || is_retired {
                     if let nwg::EventData::OnWindowClose(d) = data {
                         d.close(false); // we hide and dispose of it ourselves
@@ -442,7 +482,9 @@ impl App {
             item(&mut m, root, "No accounts yet: use “Add account…”", Action::Add, true, false)?;
         } else {
             for a in &accounts {
-                item(&mut m, root, &a.menu_title(), Action::Launch(a.id.clone()), capturing, false)?;
+                // ● marks accounts with a RuneLite client open (started from Keyring).
+                let title = if self.tracker.borrow().is_running(&a.id) { format!("● {}", a.menu_title()) } else { a.menu_title() };
+                item(&mut m, root, &title, Action::Launch(a.id.clone()), capturing, false)?;
             }
             sep(&mut m, root)?;
             let label = if launching_all { "Launching…" } else { "Launch all" };
@@ -453,6 +495,7 @@ impl App {
             item(&mut m, root, "Show the add-account window", Action::ShowCapture, false, false)?;
         } else {
             item(&mut m, root, "Add account…", Action::Add, false, false)?;
+            item(&mut m, root, "Edit accounts…", Action::EditAccounts, accounts.is_empty(), false)?;
             let refresh = submenu(&mut m, root, "Re-add / refresh account", accounts.is_empty())?;
             for a in &accounts {
                 item(&mut m, refresh, &a.menu_title(), Action::Refresh(a.id.clone()), false, false)?;
@@ -480,13 +523,39 @@ impl App {
         match action {
             Action::Launch(id) => {
                 if let Some(a) = self.account(&id) {
+                    self.refresh_running();
+                    if self.tracker.borrow().is_running(&a.id) {
+                        let msg = format!("{} is already open. Opening it again logs the open client out.\n\nYes: bring the open one to the front\nNo: open another anyway\nCancel: do nothing", a.menu_title());
+                        match self.yes_no_cancel("Already open", &msg) {
+                            Choice::Yes => {
+                                let pids = self.tracker.borrow().pids(&a.id);
+                                if !system::bring_to_front(&pids) {
+                                    self.info("Couldn't bring it to the front", "Its RuneLite window may still be starting.");
+                                }
+                                return;
+                            }
+                            Choice::No => {}
+                            Choice::Cancel => return,
+                        }
+                    }
                     if let Err(e) = self.launch_account(&a) {
                         self.error(&format!("Couldn't launch {}", a.nickname), &e);
                     }
                 }
             }
+            Action::EditAccounts => self.show_editor(),
             Action::LaunchAll => {
-                *self.launch_queue.borrow_mut() = self.accounts.borrow().iter().cloned().collect();
+                self.refresh_running();
+                // Accounts that are already open are skipped, so their clients aren't logged out.
+                let queue: VecDeque<AccountMetadata> = {
+                    let tracker = self.tracker.borrow();
+                    self.accounts.borrow().iter().filter(|a| !tracker.is_running(&a.id)).cloned().collect()
+                };
+                if queue.is_empty() {
+                    self.info("All accounts are already open", "Every saved account already has a RuneLite client open.");
+                    return;
+                }
+                *self.launch_queue.borrow_mut() = queue;
                 self.launch_next();
                 if !self.launch_queue.borrow().is_empty() {
                     self.launch_timer.start();
@@ -522,6 +591,184 @@ impl App {
                 }
             }
             Action::Quit => nwg::stop_thread_dispatch(),
+        }
+    }
+
+    // ---------------------------------------------------------------- edit accounts
+
+    fn is_editor_control(&self, handle: nwg::ControlHandle) -> bool {
+        let Ok(e) = self.editor.try_borrow() else { return false };
+        let Some(e) = e.as_ref() else { return false };
+        let u = &e.ui;
+        [u.list.handle, u.nick.handle, u.rename.handle, u.profile.handle, u.up.handle, u.down.handle, u.close.handle].contains(&handle)
+    }
+
+    fn show_editor(self: &Rc<Self>) {
+        if let Some(e) = self.editor.borrow().as_ref() {
+            e.ui.window.set_visible(true);
+            e.ui.window.set_focus();
+            return;
+        }
+        let mut ui = EditorUi::default();
+        let built: Result<(), nwg::NwgError> = (|| {
+            const W: i32 = 560;
+            nwg::Window::builder()
+                .flags(nwg::WindowFlags::WINDOW | nwg::WindowFlags::VISIBLE)
+                .size((W, 380))
+                .center(true)
+                .title("Edit accounts")
+                .icon(Some(&self.icon))
+                .build(&mut ui.window)?;
+            let f = Some(&self.body_font);
+            nwg::Label::builder().parent(&ui.window).text("Accounts (menu order)").font(Some(&self.caption_font)).position((24, 16)).size((250, 22)).build(&mut ui.list_label)?;
+            nwg::ListBox::builder().parent(&ui.window).font(f).position((24, 40)).size((250, 268)).build(&mut ui.list)?;
+            nwg::Label::builder().parent(&ui.window).text("Nickname").font(Some(&self.caption_font)).position((294, 40)).size((242, 22)).build(&mut ui.nick_label)?;
+            nwg::TextInput::builder().parent(&ui.window).font(f).position((294, 62)).size((242, 30)).build(&mut ui.nick)?;
+            nwg::Button::builder().parent(&ui.window).text("Rename").font(f).position((294, 98)).size((110, 32)).build(&mut ui.rename)?;
+            nwg::Label::builder().parent(&ui.window).text("RuneLite profile").font(Some(&self.caption_font)).position((294, 146)).size((242, 22)).build(&mut ui.profile_label)?;
+            nwg::ComboBox::builder().parent(&ui.window).font(f).position((294, 168)).size((242, 30)).build(&mut ui.profile)?;
+            nwg::Label::builder()
+                .parent(&ui.window)
+                .text("“RuneLite decides” uses RuneLite’s own choice. Profiles with spaces in their names can’t be used; rename them in RuneLite to pick them here.")
+                .position((294, 202))
+                .size((242, 62))
+                .build(&mut ui.note)?;
+            nwg::Button::builder().parent(&ui.window).text("Move up").font(f).position((294, 276)).size((116, 32)).build(&mut ui.up)?;
+            nwg::Button::builder().parent(&ui.window).text("Move down").font(f).position((420, 276)).size((116, 32)).build(&mut ui.down)?;
+            nwg::Button::builder().parent(&ui.window).text("Close").font(f).position((W - 24 - 120, 330)).size((120, 32)).build(&mut ui.close)?;
+            Ok(())
+        })();
+        if let Err(e) = built {
+            self.error("Couldn't open the Edit accounts window", &anyhow!("{e}"));
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        let handler = nwg::full_bind_event_handler(&ui.window.handle, move |evt, data, handle| {
+            if let Some(app) = weak.upgrade() {
+                app.on_event(evt, &data, handle);
+            }
+        });
+        let profiles = crate::profiles::load(&self.paths().runelite_profiles());
+        *self.editor.borrow_mut() = Some(Editor { ui, handler: Some(handler), profiles });
+        self.refresh_editor(Some(0));
+    }
+
+    /// Reloads the list (keeping `select`) and the fields for the selected account.
+    fn refresh_editor(&self, select: Option<usize>) {
+        let accounts = self.accounts.borrow().clone();
+        let Ok(e) = self.editor.try_borrow() else { return };
+        let Some(e) = e.as_ref() else { return };
+        e.ui.list.set_collection(accounts.iter().map(|a| a.menu_title()).collect());
+        let sel = select.filter(|&i| i < accounts.len());
+        e.ui.list.set_selection(sel);
+        let mut items = vec!["RuneLite decides".to_string()];
+        items.extend(e.profiles.iter().map(|p| if p.is_usable() { p.name.clone() } else { format!("{} (has spaces)", p.name) }));
+        e.ui.profile.set_collection(items);
+        let enabled = sel.is_some();
+        for b in [&e.ui.rename, &e.ui.up, &e.ui.down] {
+            b.set_enabled(enabled);
+        }
+        e.ui.nick.set_enabled(enabled);
+        e.ui.profile.set_enabled(enabled);
+        match sel.map(|i| &accounts[i]) {
+            Some(a) => {
+                e.ui.nick.set_text(&a.nickname);
+                let idx = a.profile.as_ref().and_then(|name| e.profiles.iter().position(|p| &p.name == name)).map(|i| i + 1).unwrap_or(0);
+                e.ui.profile.set_selection(Some(idx));
+                e.ui.up.set_enabled(sel != Some(0));
+                e.ui.down.set_enabled(sel.map(|i| i + 1 < accounts.len()).unwrap_or(false));
+            }
+            None => {
+                e.ui.nick.set_text("");
+                e.ui.profile.set_selection(None);
+            }
+        }
+    }
+
+    fn editor_selection(&self) -> Option<usize> {
+        self.editor.try_borrow().ok()?.as_ref()?.ui.list.selection()
+    }
+
+    fn editor_select_changed(&self) {
+        let sel = self.editor_selection();
+        self.refresh_editor(sel);
+    }
+
+    fn editor_rename(&self) {
+        let Some(i) = self.editor_selection() else { return };
+        let Some(text) = self.editor.borrow().as_ref().map(|e| e.ui.nick.text()) else { return };
+        let name = text.trim().to_string();
+        if name.is_empty() {
+            self.refresh_editor(Some(i));
+            return;
+        }
+        let mut list = self.accounts.borrow().clone();
+        if let Some(a) = list.get_mut(i) {
+            a.nickname = name;
+        }
+        self.persist(list);
+        self.refresh_editor(Some(i));
+    }
+
+    fn editor_profile_changed(&self) {
+        let Some(i) = self.editor_selection() else { return };
+        let (choice, profiles) = {
+            let e = self.editor.borrow();
+            let Some(e) = e.as_ref() else { return };
+            (e.ui.profile.selection(), e.profiles.clone())
+        };
+        let profile = match choice {
+            None | Some(0) => None,
+            Some(k) => match profiles.get(k - 1) {
+                Some(p) if p.is_usable() => Some(p.name.clone()),
+                Some(p) => {
+                    self.info("This profile can't be used", &format!("“{}” has a space in its name, which RuneLite can't be given at launch. Rename it in RuneLite (Profiles panel), then reopen this window.", p.name));
+                    self.refresh_editor(Some(i));
+                    return;
+                }
+                None => None,
+            },
+        };
+        let mut list = self.accounts.borrow().clone();
+        if let Some(a) = list.get_mut(i) {
+            a.profile = profile;
+        }
+        self.persist(list);
+        self.refresh_editor(Some(i));
+    }
+
+    fn editor_move(&self, offset: isize) {
+        let Some(i) = self.editor_selection() else { return };
+        let j = i as isize + offset;
+        let mut list = self.accounts.borrow().clone();
+        if j < 0 || j as usize >= list.len() {
+            return;
+        }
+        list.swap(i, j as usize);
+        self.persist(list);
+        self.refresh_editor(Some(j as usize));
+    }
+
+    fn editor_button(&self, handle: nwg::ControlHandle) {
+        let which = {
+            let e = self.editor.borrow();
+            let Some(e) = e.as_ref() else { return };
+            if handle == e.ui.rename.handle { 0 } else if handle == e.ui.up.handle { 1 } else if handle == e.ui.down.handle { 2 } else if handle == e.ui.close.handle { 3 } else { return }
+        };
+        match which {
+            0 => self.editor_rename(),
+            1 => self.editor_move(-1),
+            2 => self.editor_move(1),
+            _ => self.close_editor(),
+        }
+    }
+
+    /// Hide now; destroyed on the next guard tick, outside its own event handler.
+    fn close_editor(&self) {
+        let Ok(mut slot) = self.editor.try_borrow_mut() else { return };
+        if let Some(e) = slot.take() {
+            e.ui.window.set_visible(false);
+            self.retired_editors.borrow_mut().push(e);
         }
     }
 
@@ -677,7 +924,16 @@ impl App {
         let creds = JagexCredentials::decode(&data);
         let mut data = data;
         zeroize::Zeroize::zeroize(&mut data);
-        system::launch_runelite(&self.paths(), &creds?)
+        let pid = system::launch_runelite(&self.paths(), &creds?, &a.id, a.profile.as_deref())?;
+        self.tracker.borrow_mut().launched(&a.id, pid);
+        Ok(())
+    }
+
+    fn refresh_running(&self) {
+        let procs = system::list_processes();
+        if let Ok(mut t) = self.tracker.try_borrow_mut() {
+            t.update(&procs);
+        }
     }
 
     fn launch_next(&self) {
@@ -848,13 +1104,20 @@ impl App {
     }
 
     fn guard_tick(self: &Rc<Self>) {
-        // Dispose of closed capture windows here, outside their own event handlers.
+        // Dispose of closed capture/editor windows here, outside their own event handlers.
         let retired: Vec<Capture> = self.retired.borrow_mut().drain(..).collect();
         for mut c in retired {
             if let Some(h) = c.handler.take() {
                 nwg::unbind_event_handler(&h);
             }
         }
+        let retired: Vec<Editor> = self.retired_editors.borrow_mut().drain(..).collect();
+        for mut e in retired {
+            if let Some(h) = e.handler.take() {
+                nwg::unbind_event_handler(&h);
+            }
+        }
+        self.refresh_running();
 
         if self.dialogs_open.get() > 0 || self.capture.borrow().is_some() {
             return;

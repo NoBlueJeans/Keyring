@@ -31,7 +31,8 @@ struct MenuContent: View {
             Text("No accounts yet. Use “Add account…”")
         } else {
             ForEach(model.accounts) { account in
-                Button(account.menuTitle) { model.launch(account) }
+                // ● marks accounts with a RuneLite client open (started from Keyring).
+                Button(model.isRunning(account) ? "● \(account.menuTitle)" : account.menuTitle) { model.launch(account) }
                     .disabled(capturing)
             }
             Divider()
@@ -45,6 +46,8 @@ struct MenuContent: View {
             Button("Show “\(capture.title)”…") { capture.bringToFront() }
         } else {
             Button("Add account…") { model.addAccount() }
+            Button("Edit accounts…") { model.showEditAccounts() }
+                .disabled(model.accounts.isEmpty)
             Button("Re-add / refresh account…") { model.refreshAccount() }
                 .disabled(model.accounts.isEmpty)
             Button("Remove account…") { model.removeAccount() }

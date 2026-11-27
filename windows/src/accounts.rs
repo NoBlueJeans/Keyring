@@ -15,6 +15,9 @@ pub struct AccountMetadata {
     /// Unix seconds.
     pub date_added: u64,
     pub date_refreshed: Option<u64>,
+    /// RuneLite configuration profile to open this account with (None = RuneLite decides).
+    #[serde(default)]
+    pub profile: Option<String>,
 }
 
 pub fn now_unix() -> u64 {
@@ -30,6 +33,7 @@ impl AccountMetadata {
             order,
             date_added: now_unix(),
             date_refreshed: None,
+            profile: None,
         }
     }
 

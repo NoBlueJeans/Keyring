@@ -25,21 +25,29 @@ public struct GameLauncher: Sendable {
 
     /// Variables that must never leak from our own environment into RuneLite.
     static let scrubbedPrefixes = ["JX_"]
-    static let scrubbedKeys: Set<String> = ["RUNELITE_ARGS", "RUNELITE_VMARGS"]
+    static let scrubbedKeys: Set<String> = ["RUNELITE_ARGS", "RUNELITE_VMARGS", RunningClients.tagName]
 
     /// Our environment with any inherited Jagex/RuneLite variables removed and the account's added.
     public static func environment(for credentials: JagexCredentials,
-                                   base: [String: String]) -> [String: String] {
+                                   base: [String: String],
+                                   accountID: String? = nil,
+                                   profile: String? = nil) -> [String: String] {
         var env = base.filter { key, _ in
             !scrubbedKeys.contains(key) && !scrubbedPrefixes.contains { key.hasPrefix($0) }
         }
         env.merge(credentials.environment) { _, new in new }
+        // Lets Keyring recognise this account's game process later (see RunningClients).
+        if let accountID { env[RunningClients.tagName] = accountID }
+        // RuneLite's launcher appends RUNELITE_ARGS to the client arguments.
+        if let arg = RuneLiteProfiles.clientArgument(for: profile) { env["RUNELITE_ARGS"] = arg }
         return env
     }
 
     /// Launches one RuneLite instance. Returns once the process has started.
     @discardableResult
     public func launch(_ credentials: JagexCredentials,
+                       accountID: String? = nil,
+                       profile: String? = nil,
                        baseEnvironment: [String: String] = ProcessInfo.processInfo.environment) throws -> Process {
         let exe = paths.runeLiteExecutable
         guard FileManager.default.isExecutableFile(atPath: exe.path) else {
@@ -53,7 +61,7 @@ public struct GameLauncher: Sendable {
         process.executableURL = exe
         process.arguments = []
         process.currentDirectoryURL = paths.runeLiteApp.appendingPathComponent("Contents/Resources")
-        process.environment = Self.environment(for: credentials, base: baseEnvironment)
+        process.environment = Self.environment(for: credentials, base: baseEnvironment, accountID: accountID, profile: profile)
         // RuneLite's own logs go to ~/.runelite/logs; drop stdio so nothing is captured by us.
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

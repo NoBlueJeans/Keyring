@@ -13,7 +13,12 @@ BUNDLE_ID="io.github.nobluejeans.runelite-accounts"
 VERSION="1.4.1"
 BUILD_DIR="$PWD/build"
 APP="$BUILD_DIR/$APP_NAME.app"
-INSTALL_DIR="$HOME/Applications"
+# Install where Keyring already lives (e.g. /Applications for a downloaded copy), else ~/Applications.
+if [[ -d "/Applications/Keyring.app" ]]; then
+  INSTALL_DIR="/Applications"
+else
+  INSTALL_DIR="$HOME/Applications"
+fi
 
 # Command Line Tools keep the Swift Testing macro plugin in a subfolder SwiftPM doesn't search.
 TESTING_PLUGINS="$(dirname "$(xcrun --find swift)")/../lib/swift/host/plugins/testing"

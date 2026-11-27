@@ -24,6 +24,9 @@ impl Paths {
     pub fn credentials_file(&self) -> PathBuf {
         self.dot_runelite.join("credentials.properties")
     }
+    pub fn runelite_profiles(&self) -> PathBuf {
+        self.dot_runelite.join("profiles2").join("profiles.json")
+    }
     pub fn client_log(&self) -> PathBuf {
         self.dot_runelite.join("logs").join("client.log")
     }

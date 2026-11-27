@@ -119,8 +119,9 @@ pub fn open_jagex_launcher_for_capture(paths: &Paths) -> Result<()> {
     Ok(())
 }
 
-/// Starts RuneLite with the account's session in its environment (as the Jagex Launcher does).
-pub fn launch_runelite(paths: &Paths, creds: &JagexCredentials) -> Result<()> {
+/// Starts RuneLite with the account's session in its environment (as the Jagex Launcher does),
+/// tagged with the account id and (optionally) a RuneLite profile. Returns the launcher's pid.
+pub fn launch_runelite(paths: &Paths, creds: &JagexCredentials, account_id: &str, profile: Option<&str>) -> Result<u32> {
     let exe = paths.runelite_exe();
     if !exe.exists() {
         bail!("RuneLite wasn't found at {}. Install RuneLite, or reinstall it in its usual location.", exe.display());
@@ -138,14 +139,18 @@ pub fn launch_runelite(paths: &Paths, creds: &JagexCredentials) -> Result<()> {
     for (k, v) in creds.env_vars() {
         cmd.env(k, v);
     }
+    cmd.env(crate::env::TAG, account_id);
+    if let Some(arg) = crate::profiles::client_argument(profile) {
+        cmd.env("RUNELITE_ARGS", arg);
+    }
     cmd.current_dir(&paths.runelite_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
         .spawn()
-        .with_context(|| format!("starting {}", exe.display()))?;
-    Ok(())
+        .with_context(|| format!("starting {}", exe.display()))
+        .map(|child| child.id())
 }
 
 pub fn open_at_login_enabled() -> bool {
@@ -197,4 +202,67 @@ pub fn open_url(url: &str) -> Result<()> {
         bail!("Windows couldn't open {url}");
     }
     Ok(())
+}
+
+/// Snapshot of running processes (pid, parent pid, executable name).
+pub fn list_processes() -> Vec<crate::running::Proc> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(snap, &mut entry);
+        while ok != 0 {
+            let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+            out.push(crate::running::Proc {
+                pid: entry.th32ProcessID,
+                parent: entry.th32ParentProcessID,
+                exe: String::from_utf16_lossy(&entry.szExeFile[..len]),
+            });
+            ok = Process32NextW(snap, &mut entry);
+        }
+        CloseHandle(snap);
+    }
+    out
+}
+
+/// Brings a visible top-level window belonging to any of `pids` to the front. Returns false if none was found.
+pub fn bring_to_front(pids: &[u32]) -> bool {
+    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+        GW_OWNER, SW_RESTORE,
+    };
+    struct Search<'a> {
+        pids: &'a [u32],
+        found: HWND,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let search = &mut *(lparam as *mut Search);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if search.pids.contains(&pid) && IsWindowVisible(hwnd) != 0 && GetWindow(hwnd, GW_OWNER).is_null() {
+            search.found = hwnd;
+            return 0; // stop
+        }
+        1
+    }
+    let mut search = Search { pids, found: std::ptr::null_mut() };
+    unsafe {
+        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
+        if search.found.is_null() {
+            return false;
+        }
+        if IsIconic(search.found) != 0 {
+            ShowWindow(search.found, SW_RESTORE);
+        }
+        SetForegroundWindow(search.found) != 0
+    }
 }

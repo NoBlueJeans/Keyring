@@ -53,6 +53,7 @@ final class AppModel: ObservableObject {
         recoverInterruptedCapture()
         startStrayFileGuard()
         startUpdateTimer()
+        startRunningTimer()
     }
 
     // MARK: Update notice
@@ -189,6 +190,18 @@ final class AppModel: ObservableObject {
     // MARK: Launching
 
     func launch(_ account: AccountMetadata) {
+        refreshRunning()
+        if isRunning(account) {
+            let choice = Dialogs.ask(
+                "\(account.menuTitle) is already open",
+                "Opening it again logs the open client out. Bring the open one to the front instead?",
+                buttons: ["Bring to Front", "Open Another", "Cancel"])
+            switch choice {
+            case 0: bringToFront(account); return
+            case 1: break
+            default: return
+            }
+        }
         do {
             try launchOrThrow(account)
         } catch {
@@ -201,14 +214,86 @@ final class AppModel: ObservableObject {
             throw AppError.missingKeychainItem(account.nickname)
         }
         let creds = try JagexCredentials(encoded: data)
-        try launcher.launch(creds)
+        try launcher.launch(creds, accountID: account.id.uuidString, profile: account.profile)
         log.info("Launched RuneLite for \(account.nickname, privacy: .public)")
+    }
+
+    // MARK: Running clients
+
+    /// Account id (uuidString) → pids of RuneLite clients Keyring started for it.
+    @Published private(set) var running: [String: [pid_t]] = [:]
+    private var runningTimer: Timer?
+
+    func isRunning(_ account: AccountMetadata) -> Bool {
+        !(running[account.id.uuidString] ?? []).isEmpty
+    }
+
+    func refreshRunning() {
+        let found = RunningClients.scan(runeLiteExecutable: paths.runeLiteExecutable)
+        if found != running { running = found }
+    }
+
+    private func startRunningTimer() {
+        refreshRunning()
+        runningTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshRunning() }
+        }
+    }
+
+    func bringToFront(_ account: AccountMetadata) {
+        for pid in running[account.id.uuidString] ?? [] {
+            if let app = NSRunningApplication(processIdentifier: pid), app.activationPolicy == .regular,
+               app.activate(options: [.activateAllWindows]) {
+                return
+            }
+        }
+        Dialogs.info("Couldn't bring \(account.menuTitle) to the front", "Its RuneLite window may still be starting.")
+    }
+
+    // MARK: Editing accounts
+
+    lazy var editor = EditAccountsWindow(model: self)
+
+    func showEditAccounts() { editor.show() }
+
+    func availableProfiles() -> [RuneLiteProfiles.Profile] { RuneLiteProfiles.load(paths: paths) }
+
+    func rename(_ id: UUID, to nickname: String) {
+        let name = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let i = accounts.firstIndex(where: { $0.id == id }), accounts[i].nickname != name else { return }
+        var list = accounts
+        list[i].nickname = name
+        persist(list)
+    }
+
+    func move(_ id: UUID, by offset: Int) {
+        guard let i = accounts.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + offset
+        guard accounts.indices.contains(j) else { return }
+        var list = accounts
+        list.swapAt(i, j)
+        persist(list)
+    }
+
+    func setProfile(_ id: UUID, to profile: String?) {
+        guard let i = accounts.firstIndex(where: { $0.id == id }) else { return }
+        let value = profile.flatMap { RuneLiteProfiles.isUsable($0) ? $0 : nil }
+        guard accounts[i].profile != value else { return }
+        var list = accounts
+        list[i].profile = value
+        persist(list)
     }
 
     func launchAll() {
         guard !isLaunchingAll, !accounts.isEmpty else { return }
+        refreshRunning()
+        // Accounts that are already open are skipped, so their clients aren't logged out.
+        let list = accounts.filter { !isRunning($0) }
+        guard !list.isEmpty else {
+            Dialogs.info("All accounts are already open", "")
+            return
+        }
         isLaunchingAll = true
-        let list = accounts
         Task { @MainActor in
             defer { isLaunchingAll = false }
             for (i, account) in list.enumerated() {
