@@ -1,6 +1,6 @@
 [package]
 name = "keyring"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2021"
 description = "Windows tray app that launches RuneLite as one of several Jagex accounts"
 publish = false
