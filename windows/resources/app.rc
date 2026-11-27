@@ -1,0 +1,4 @@
+// Resource 1 is the app icon (used by Explorer and loaded for the tray icon).
+1 ICON "app.ico"
+// RT_MANIFEST
+1 24 "app.manifest"

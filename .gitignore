@@ -6,8 +6,9 @@ build/
 xcuserdata/
 DerivedData/
 
-# Windows version is kept out of this repo for now
-windows/
+# Windows version build outputs
+windows/target/
+windows/dist/
 
 # macOS
 .DS_Store

@@ -5,18 +5,22 @@
 <h1 align="center">Keyring</h1>
 
 <p align="center">
-  <b>Launch RuneLite as any of your Jagex accounts with one click, from the macOS menu bar.</b><br>
-  An Old School RuneScape multi-account launcher for Mac. No Jagex Launcher round-trips, and several clients can run at once.
+  <b>Launch RuneLite as any of your Jagex accounts with one click, from the macOS menu bar or the Windows system tray.</b><br>
+  An Old School RuneScape multi-account launcher. No Jagex Launcher round-trips, and several clients can run at once.
 </p>
 
-<p align="center"><i>Named after the OSRS key ring, one item that holds all your keys. Keyring keeps all your account sessions in one place: your Mac's Keychain.</i></p>
+<p align="center"><i>Named after the OSRS key ring, one item that holds all your keys. Keyring keeps all your account sessions in one place: your Mac's Keychain, or Windows Credential Manager.</i></p>
 
 <p align="center">
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-black?logo=apple">
+  <img alt="Windows 10/11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
   <img alt="Apple Silicon and Intel" src="https://img.shields.io/badge/arch-Apple%20Silicon%20%7C%20Intel-555">
   <img alt="Swift 6" src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white">
   <img alt="No network access" src="https://img.shields.io/badge/network-none-2ea44f">
 </p>
+
+> [!TIP]
+> **On Windows?** Keyring for Windows is a system-tray app with the same features. Download `Keyring.exe` from the [latest release](https://github.com/NoBlueJeans/Osrs-Multiple-Jagex-Account-Launcher/releases/latest), and see [windows/README.md](windows/README.md) for setup. The rest of this page covers the Mac version.
 
 > [!NOTE]
 > This is an unofficial personal project. It isn't affiliated with or endorsed by Jagex or RuneLite. It only starts the RuneLite client you already have installed, the same way the Jagex Launcher does. Use it at your own risk.

@@ -1,0 +1,152 @@
+//! Processes, launching, single-instance and "open at login".
+
+use crate::credentials::JagexCredentials;
+use crate::credfile::CredentialsFile;
+use crate::env::is_scrubbed;
+use crate::paths::Paths;
+use crate::WRITE_CREDENTIALS_FLAG;
+use anyhow::{bail, Context, Result};
+use std::os::windows::process::CommandExt;
+use std::process::{Command, Stdio};
+use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use winreg::RegKey;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const DETACHED_PROCESS: u32 = 0x0000_0008;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_VALUE: &str = "Keyring";
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Returns false if another copy is already running. The mutex lives for the life of the process.
+pub fn claim_single_instance() -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+    let name = wide("Local\\io.github.nobluejeans.runelite-accounts");
+    let handle = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
+    !handle.is_null() && unsafe { GetLastError() } != ERROR_ALREADY_EXISTS
+}
+
+pub fn is_process_running(image: &str) -> bool {
+    let out = Command::new("tasklist")
+        .args(["/FI", &format!("IMAGENAME eq {image}"), "/FO", "CSV", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    match out {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains(&format!("\"{}\"", image.to_ascii_lowercase())),
+        Err(_) => false,
+    }
+}
+
+/// Asks the process to close; forces it after a few seconds if it's still running.
+pub fn quit_process(image: &str) {
+    let run = |force: bool| {
+        let mut c = Command::new("taskkill");
+        c.args(["/IM", image]);
+        if force {
+            c.arg("/F");
+        }
+        let _ = c.creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    };
+    run(false);
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if !is_process_running(image) {
+            return;
+        }
+    }
+    run(true);
+}
+
+/// Opens the Jagex Launcher with RUNELITE_ARGS=--insecure-write-credentials in its environment.
+/// RuneLite's launcher appends RUNELITE_ARGS to the client arguments, and the Jagex Launcher
+/// starts RuneLite as its own child, so the flag reaches RuneLite without touching any settings.
+pub fn open_jagex_launcher_for_capture(paths: &Paths) -> Result<()> {
+    let exe = &paths.jagex_launcher;
+    if !exe.exists() {
+        bail!("The Jagex Launcher wasn't found at {}", exe.display());
+    }
+    let mut cmd = Command::new(exe);
+    for (k, _) in std::env::vars_os() {
+        if is_scrubbed(&k.to_string_lossy()) {
+            cmd.env_remove(&k);
+        }
+    }
+    cmd.env("RUNELITE_ARGS", WRITE_CREDENTIALS_FLAG)
+        .current_dir(exe.parent().unwrap_or(exe))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))?;
+    Ok(())
+}
+
+/// Starts RuneLite with the account's session in its environment (as the Jagex Launcher does).
+pub fn launch_runelite(paths: &Paths, creds: &JagexCredentials) -> Result<()> {
+    let exe = paths.runelite_exe();
+    if !exe.exists() {
+        bail!("RuneLite wasn't found at {}. Install RuneLite, or reinstall it in its usual location.", exe.display());
+    }
+    if CredentialsFile::new(paths.credentials_file()).exists() {
+        bail!("{} exists. RuneLite might use it instead of the account you picked, so the launch was stopped. Restart Keyring to move it into Credential Manager, or delete it.", paths.credentials_file().display());
+    }
+    let mut cmd = Command::new(&exe);
+    cmd.env_clear();
+    for (k, v) in std::env::vars_os() {
+        if !is_scrubbed(&k.to_string_lossy()) {
+            cmd.env(k, v);
+        }
+    }
+    for (k, v) in creds.env_vars() {
+        cmd.env(k, v);
+    }
+    cmd.current_dir(&paths.runelite_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))?;
+    Ok(())
+}
+
+pub fn open_at_login_enabled() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(RUN_KEY, KEY_READ)
+        .and_then(|k| k.get_value::<String, _>(RUN_VALUE))
+        .is_ok()
+}
+
+pub fn set_open_at_login(on: bool) -> Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WRITE)?;
+    if on {
+        let exe = std::env::current_exe()?;
+        key.set_value(RUN_VALUE, &format!("\"{}\"", exe.display()))?;
+    } else {
+        match key.delete_value(RUN_VALUE) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// Before the rename, "Open at login" was stored under the old app name and pointed at the old
+/// .exe. If that entry exists, remove it and turn the setting on for this copy instead.
+pub fn migrate_legacy_open_at_login() -> Result<()> {
+    let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey_with_flags(RUN_KEY, KEY_READ | KEY_WRITE)?;
+    if key.get_value::<String, _>(crate::paths::LEGACY_APP_NAME).is_ok() {
+        key.delete_value(crate::paths::LEGACY_APP_NAME)?;
+        set_open_at_login(true)?;
+    }
+    Ok(())
+}
